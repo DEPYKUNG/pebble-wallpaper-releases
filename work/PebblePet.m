@@ -1,7 +1,9 @@
 #import "PebblePet.h"
 #import "PebblePetPhysics.h"
+#import "PebbleAlphaMask.h"
 #import <QuartzCore/QuartzCore.h>
 #import <math.h>
+#import <objc/runtime.h>
 
 static NSString *const PetPlacementKey=@"DesktopPetPlacement";
 static NSString *const PetCampKey=@"DesktopPetCamp";
@@ -11,6 +13,106 @@ static NSRect PebbleStoneDrawRect(NSRect art) {
     const CGFloat scale=.85;
     return NSMakeRect(NSMidX(art)-NSWidth(art)*scale/2,NSMinY(art),
                       NSWidth(art)*scale,NSHeight(art)*scale);
+}
+
+static char PebbleAlphaPlaneKey;
+
+// colorAtX:y: builds an NSColor per pixel. Read the same 8-bit buffer it uses.
+// A layout we do not recognize returns NO and the caller keeps the old loop.
+static BOOL PebbleImageBytes(NSBitmapImageRep *bitmap, const uint8_t **bytes, int *width, int *height,
+    int *bytesPerRow, int *stride, int *alphaOffset) {
+    if (!bitmap.hasAlpha || bitmap.isPlanar || bitmap.bitsPerSample != 8) return NO;
+    const uint8_t *data = bitmap.bitmapData;
+    NSInteger w = bitmap.pixelsWide, h = bitmap.pixelsHigh, spp = bitmap.samplesPerPixel, row = bitmap.bytesPerRow;
+    if (!data || w < 1 || h < 1 || w > 4096 || h > 4096 || spp < 2 || spp > 4 || row < w * spp) return NO;
+    NSBitmapFormat format = bitmap.bitmapFormat;
+    NSBitmapFormat exotic = NSBitmapFormatFloatingPointSamples | NSBitmapFormatSixteenBitLittleEndian
+        | NSBitmapFormatSixteenBitBigEndian;
+    if (format & exotic) return NO;
+    if ((format & NSBitmapFormatThirtyTwoBitLittleEndian) && (format & NSBitmapFormatThirtyTwoBitBigEndian)) return NO;
+    int offset = pebble_alpha_byte_offset((int)spp, (format & NSBitmapFormatAlphaFirst) != 0,
+        (format & NSBitmapFormatThirtyTwoBitLittleEndian) != 0);
+    if (offset < 0) return NO;
+    *bytes = data;
+    *width = (int)w;
+    *height = (int)h;
+    *bytesPerRow = (int)row;
+    *stride = (int)spp;
+    *alphaOffset = offset;
+    return YES;
+}
+
+static BOOL PebbleAlphaSpotCheck(NSBitmapImageRep *bitmap, const uint8_t *bytes, int bpr, int pixelStride,
+    int offset, int x, int y) {
+    if (x < 0 || y < 0 || x >= bitmap.pixelsWide || y >= bitmap.pixelsHigh) return YES;
+    double raw = bytes[(size_t)y * (size_t)bpr + (size_t)x * (size_t)pixelStride + (size_t)offset] / 255.0;
+    return fabs(raw - [bitmap colorAtX:x y:y].alphaComponent) <= 0.51 / 255.0;
+}
+
+// A handful of colorAtX reads confirm the byte we treated as alpha really is alpha.
+// Disagreement falls back to the old per-pixel path instead of cropping the wrong channel.
+static BOOL PebbleAlphaBytesAgree(NSBitmapImageRep *bitmap, const uint8_t *bytes, int width, int height,
+    int bpr, int pixelStride, int offset, int minX, int minY, int maxX, int maxY) {
+    const int xs[] = {0, width / 2, width - 1, minX, maxX};
+    const int ys[] = {0, height / 2, height - 1, minY, maxY};
+    for (int i = 0; i < 5; i++) {
+        if (!PebbleAlphaSpotCheck(bitmap, bytes, bpr, pixelStride, offset, xs[i], ys[i])) return NO;
+    }
+    if (minX > 0 && !PebbleAlphaSpotCheck(bitmap, bytes, bpr, pixelStride, offset, minX - 1, minY)) return NO;
+    return YES;
+}
+
+static double PebbleAlphaAt(NSBitmapImageRep *bitmap, NSInteger x, NSInteger y) {
+    NSData *plane = objc_getAssociatedObject(bitmap, &PebbleAlphaPlaneKey);
+    NSInteger width = bitmap.pixelsWide;
+    if (plane && x >= 0 && y >= 0 && x < width && y < bitmap.pixelsHigh &&
+        (NSInteger)plane.length == width * bitmap.pixelsHigh)
+        return ((const uint8_t *)plane.bytes)[y * width + x] / 255.0;
+    return [bitmap colorAtX:x y:y].alphaComponent;
+}
+
+static void PebbleAttachAlphaPlane(NSBitmapImageRep *bitmap) {
+    const uint8_t *bytes = NULL;
+    int width, height, bpr, stride, offset;
+    if (!PebbleImageBytes(bitmap, &bytes, &width, &height, &bpr, &stride, &offset)) return;
+    int minX, minY, maxX, maxY;
+    PebbleAlphaBounds(bytes, width, height, bpr, stride, offset, 0.08, &minX, &minY, &maxX, &maxY);
+    if (maxX < minX || !PebbleAlphaBytesAgree(bitmap, bytes, width, height, bpr, stride, offset, minX, minY, maxX, maxY)) return;
+    NSMutableData *plane = [NSMutableData dataWithLength:(NSUInteger)width * (NSUInteger)height];
+    PebbleAlphaPlane(bytes, width, height, bpr, stride, offset, plane.mutableBytes);
+    objc_setAssociatedObject(bitmap, &PebbleAlphaPlaneKey, plane, OBJC_ASSOCIATION_RETAIN);
+}
+
+static BOOL PebbleOpaqueBounds(NSBitmapImageRep *source, NSInteger *minX, NSInteger *minY, NSInteger *maxX, NSInteger *maxY) {
+    const uint8_t *bytes = NULL;
+    int width, height, bpr, stride, offset;
+    if (PebbleImageBytes(source, &bytes, &width, &height, &bpr, &stride, &offset)) {
+        int x0, y0, x1, y1;
+        PebbleAlphaBounds(bytes, width, height, bpr, stride, offset, 0.08, &x0, &y0, &x1, &y1);
+        if (x1 >= x0 && PebbleAlphaBytesAgree(source, bytes, width, height, bpr, stride, offset, x0, y0, x1, y1)) {
+            *minX = x0;
+            *minY = y0;
+            *maxX = x1;
+            *maxY = y1;
+            return YES;
+        }
+    }
+    NSInteger loX = source.pixelsWide, loY = source.pixelsHigh, hiX = -1, hiY = -1;
+    for (NSInteger y = 0; y < source.pixelsHigh; y++) {
+        for (NSInteger x = 0; x < source.pixelsWide; x++) {
+            if ([source colorAtX:x y:y].alphaComponent > .08) {
+                if (x < loX) loX = x;
+                if (y < loY) loY = y;
+                if (x > hiX) hiX = x;
+                if (y > hiY) hiY = y;
+            }
+        }
+    }
+    *minX = loX;
+    *minY = loY;
+    *maxX = hiX;
+    *maxY = hiY;
+    return hiX >= loX && hiY >= loY;
 }
 
 typedef NS_ENUM(NSInteger, PebblePetActivity) {
@@ -31,6 +133,7 @@ typedef NS_ENUM(NSInteger, PebblePetActivity) {
 @property NSUserDefaults *defaults;
 @property PebblePetView *petView;
 @property NSBitmapImageRep *bitmap;
+@property NSData *stonePNGData;
 @property NSTimer *timer;
 @property (nonatomic) BOOL suspended,invalidated,moved,menuOpen;
 @property NSPoint downMouse,downOrigin,lastMouse;
@@ -51,6 +154,7 @@ typedef NS_ENUM(NSInteger, PebblePetActivity) {
 @property CGFloat skipDistance;
 @property NSTimeInterval nextSpeech,impactUntil;
 @property (copy) NSDate *focusDeadline;
+@property NSTimeInterval focusDrawnAt;
 @property BOOL takingFocusBreak;
 @property NSInteger focusMinutes;
 - (void)startFocusMinutes:(NSInteger)minutes rest:(BOOL)rest;
@@ -171,7 +275,7 @@ static NSRect PetOutingFrame(PebblePetActivity activity, NSRect art, NSRect boun
         // Find the sides at the height where the cups meet this stone.
         NSInteger row=(NSInteger)(stone.pixelsHigh*.34), first=-1,last=-1;
         for (NSInteger column=0;column<stone.pixelsWide;column++) {
-            if ([stone colorAtX:column y:row].alphaComponent<.5) continue;
+            if (PebbleAlphaAt(stone, column, row)<.5) continue;
             if (first<0) first=column;
             last=column;
         }
@@ -531,16 +635,17 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
 
 - (BOOL)setStonePNG:(NSData *)data {
     if (self.invalidated || data.length>4*1024*1024) return NO;
+    // The wallpaper page re-sends the same sprite when a screen reloads. The pose
+    // search is deterministic, so identical bytes are the image already on screen.
+    if (self.stonePNGData && [data isEqualToData:self.stonePNGData]) return YES;
     NSBitmapImageRep *source=data?[NSBitmapImageRep imageRepWithData:data]:nil;
     if (!source || !source.hasAlpha || source.pixelsWide<32 || source.pixelsWide>1024 || source.pixelsHigh>1024) return NO;
-    NSInteger minX=source.pixelsWide,minY=source.pixelsHigh,maxX=-1,maxY=-1;
-    for (NSInteger y=0;y<source.pixelsHigh;y++) for (NSInteger x=0;x<source.pixelsWide;x++) {
-        if ([source colorAtX:x y:y].alphaComponent>.08) {minX=MIN(minX,x);minY=MIN(minY,y);maxX=MAX(maxX,x);maxY=MAX(maxY,y);}
-    }
-    if (maxX<minX || maxY<minY) return NO;
+    NSInteger minX, minY, maxX, maxY;
+    if (!PebbleOpaqueBounds(source, &minX, &minY, &maxX, &maxY)) return NO;
     CGImageRef cropped=CGImageCreateWithImageInRect(source.CGImage,CGRectMake(minX,minY,maxX-minX+1,maxY-minY+1));
     if (!cropped) return NO;
     self.bitmap=[[NSBitmapImageRep alloc] initWithCGImage:cropped];
+    PebbleAttachAlphaPlane(self.bitmap);
     self.stoneImage=[[NSImage alloc] initWithCGImage:cropped size:NSMakeSize(CGImageGetWidth(cropped)/2.0,CGImageGetHeight(cropped)/2.0)];
     CGImageRelease(cropped);
     double red=0,green=0,blue=0,count=0;
@@ -550,6 +655,7 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
             if(c.alphaComponent>.8 && c.redComponent+c.greenComponent+c.blueComponent>.3 && c.redComponent+c.greenComponent+c.blueComponent<2.7){red+=c.redComponent;green+=c.greenComponent;blue+=c.blueComponent;count++;}
         }
     self.stoneColor=count?[NSColor colorWithSRGBRed:red/count green:green/count blue:blue/count alpha:1]:NSColor.secondaryLabelColor;
+    self.stonePNGData=[data copy];
     self.petView.needsDisplay=YES;
     [self setSuspended:self.suspended];return YES;
 }
@@ -786,7 +892,7 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     if (!NSPointInRect(p,art)) return NO;
     NSInteger px=MAX(0,MIN(self.bitmap.pixelsWide-1,(p.x-NSMinX(art))/NSWidth(art)*self.bitmap.pixelsWide));
     NSInteger py=MAX(0,MIN(self.bitmap.pixelsHigh-1,(1-(p.y-NSMinY(art))/NSHeight(art))*self.bitmap.pixelsHigh));
-    return [self.bitmap colorAtX:px y:py].alphaComponent>.08;
+    return PebbleAlphaAt(self.bitmap, px, py)>.08;
 }
 - (NSPoint)stoneContactAtPanelOrigin:(NSPoint)origin {
     NSRect art=self.artRect, stone=PebbleStoneDrawRect(art);
@@ -798,7 +904,7 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     CGFloat lowest=CGFLOAT_MAX;
     for (NSInteger x=0;x<bitmap.pixelsWide;x+=2) {
         for (NSInteger y=bitmap.pixelsHigh-1;y>=0;y--) {
-            if ([bitmap colorAtX:x y:y].alphaComponent<.5) continue;
+            if (PebbleAlphaAt(bitmap, x, y)<.5) continue;
             CGFloat dx=(NSMinX(stone)+NSWidth(stone)*(x+.5)/bitmap.pixelsWide-center.x)/self.stretch;
             CGFloat dy=(NSMinY(stone)+NSHeight(stone)*(1-(y+.5)/bitmap.pixelsHigh)-center.y)*self.stretch;
             CGFloat pointY=center.y+dx*sine+dy*cosine;
@@ -885,7 +991,12 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
             }
             if(!body.resting)body=PebblePetAdvance(body,visible,self.panel.frame.size,dt);
         }
-        [self.panel setFrameOrigin:body.position];self.body=body;
+        // Sub-pixel creep still accumulates in body.position and flushes once it
+        // reaches the window. A resting pet does not poke the window server.
+        NSPoint shown=self.panel.frame.origin;
+        if (fabs(shown.x-body.position.x)>=0.05 || fabs(shown.y-body.position.y)>=0.05)
+            [self.panel setFrameOrigin:body.position];
+        self.body=body;
         if(!wasResting && body.resting)[self savePlacement];
         if(body.resting && self.skipEnding) {
             NSUInteger count=self.finishedSkips;self.skipEnding=NO;[self savePlacement];
@@ -930,8 +1041,17 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
         [self.shortcutTip clear];
     }
     [self.effects updateAtTime:now anchor:self.effectAnchor visible:visible];
-    if(!reduced || !self.body.resting || self.celebrateUntil>now ||
-       (self.focusDeadline && !self.takingFocusBreak)) self.petView.needsDisplay=YES;
+    // The old condition redrew whenever Reduce Motion was off, so a settled stone
+    // still repainted the shadowed window at 30Hz. Angle eases exponentially and
+    // never hits zero; below 0.05° the edge moves less than a pixel.
+    BOOL animating=self.dragging || self.activity!=PebblePetActivityNone || !self.body.resting
+        || self.skipState.active || self.celebrateUntil>now || fabs(self.angle)>0.05
+        || fabs(self.stretch-1)>0.0001 || fabs(self.campApproach)>0.05;
+    BOOL focusSand=self.focusDeadline && !self.takingFocusBreak && self.focusDeadline.timeIntervalSinceNow>0;
+    if (animating || (focusSand && now-self.focusDrawnAt>=1)) {
+        self.petView.needsDisplay=YES;
+        if (focusSand) self.focusDrawnAt=now;
+    }
 }
 - (void)beginDrag {if (self.carryingTrash) return; [self beginDragAtPoint:NSEvent.mouseLocation time:CACurrentMediaTime()];}
 - (void)beginDragAtPoint:(NSPoint)point time:(NSTimeInterval)now {

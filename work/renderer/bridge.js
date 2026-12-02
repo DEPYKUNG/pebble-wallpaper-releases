@@ -223,21 +223,66 @@ function updateDesktopTone(canvas) {
     window.webkit.messageHandlers.pebbleTone.postMessage(window.pebbleTone);
 }
 
-// One task may request several sprites before WebKit processes context-loss events.
-// Reuse two scratch surfaces within that task, then release them at its boundary.
+// Mg compiles the upstream pebble shader and uploads the paint atlas. One turn can
+// request many sprites, and later stones are separate turns. Keep the two contexts
+// until the pet is turned off so those calls redraw instead of relinking.
+// pebbleReleasePet drops them. A lost context is rebuilt on the next sprite.
 let petScratch = null;
 function releasePebblePet() {
     if (!petScratch) return;
     const scratch = petScratch;
     petScratch = null;
-    clearTimeout(scratch.releaseTimer);
-    for (const canvas of [scratch.probe, scratch.layer]) {
-        canvas.getContext('webgl')?.getExtension('WEBGL_lose_context')?.loseContext();
-        canvas.width = canvas.height = 1;
+    scratch.probeRenderer?.dispose();
+    scratch.layerRenderer?.dispose();
+    for (const gl of [scratch.probeGL, scratch.layerGL]) {
+        if (gl && !gl.isContextLost()) gl.getExtension('WEBGL_lose_context')?.loseContext();
     }
+    scratch.probe.width = scratch.probe.height = 1;
+    scratch.layer.width = scratch.layer.height = 1;
     scratch.readback.width = scratch.readback.height = 1;
 }
 window.pebbleReleasePet = releasePebblePet;
+
+// Same dictionary Mg passes to getContext. A later lookup has to repeat it;
+// asking again with no attributes is not a reliable way to recover the context.
+const petGLAttrs = {alpha: true, premultipliedAlpha: false, antialias: true, preserveDrawingBuffer: true};
+
+function petAtlasReady(atlas) {
+    return !!(atlas && atlas.complete && atlas.naturalWidth);
+}
+
+function petContextLost(gl, renderer) {
+    return !!(renderer && (!gl || gl.isContextLost()));
+}
+
+function ensurePetScratch(atlas) {
+    const ready = petAtlasReady(atlas);
+    if (petScratch && (petScratch.atlas !== atlas || petScratch.atlasReady !== ready
+        || petContextLost(petScratch.probeGL, petScratch.probeRenderer)
+        || petContextLost(petScratch.layerGL, petScratch.layerRenderer))) {
+        releasePebblePet();
+    }
+    if (!petScratch) {
+        const probe = document.createElement('canvas');
+        probe.width = probe.height = 96;
+        const readback = document.createElement('canvas');
+        readback.width = readback.height = 96;
+        const layer = document.createElement('canvas');
+        layer.width = layer.height = 640;
+        petScratch = {probe, readback, layer, atlas, atlasReady: ready,
+            probeRenderer: null, layerRenderer: null, probeGL: null, layerGL: null};
+    }
+    const scratch = petScratch;
+    if (!scratch.probeRenderer) {
+        scratch.probeRenderer = Mg(scratch.probe, atlas);
+        scratch.probeGL = scratch.probe.getContext('webgl', petGLAttrs);
+    }
+    if (!scratch.layerRenderer) {
+        scratch.layerRenderer = Mg(scratch.layer, atlas);
+        scratch.layerGL = scratch.layer.getContext('webgl', petGLAttrs);
+    }
+    return scratch;
+}
 
 // Find a broad view rather than assuming yaw=0 faces the camera. This preserves
 // the original shape, including stones that are naturally long and narrow.
@@ -255,27 +300,15 @@ function renderFavoritePet(stone, atlas) {
 }
 
 function renderPebblePet(stone, atlas) {
-    if (!petScratch) {
-        const probe = document.createElement('canvas');
-        probe.width = probe.height = 96;
-        const readback = document.createElement('canvas');
-        readback.width = readback.height = 96;
-        const layer = document.createElement('canvas');
-        layer.width = layer.height = 640;
-        petScratch = {probe, readback, layer, releaseTimer: null};
-    }
-    const scratch = petScratch;
-    clearTimeout(scratch.releaseTimer);
+    const scratch = ensurePetScratch(atlas);
     const {probe, readback, layer} = scratch;
     const context = readback.getContext('2d', {willReadFrequently: true});
-    let probeRenderer = null, renderer = null;
     let best = {yaw: 0, pitch: -.12}, score = -1;
     try {
-        probeRenderer = Mg(probe, atlas);
         // Stay near the front: the painted eyes live on the front hemisphere.
         for (const yaw of [0, -.3, .3]) {
             for (const pitch of [-.12, 0, .2]) {
-                probeRenderer.draw({...stone, yaw, pitch});
+                scratch.probeRenderer.draw({...stone, yaw, pitch});
                 context.clearRect(0, 0, 96, 96);
                 context.drawImage(probe, 0, 0);
                 const pixels = context.getImageData(0, 0, 96, 96).data;
@@ -285,15 +318,15 @@ function renderPebblePet(stone, atlas) {
                 if (candidate > score) {score = candidate; best = {yaw, pitch};}
             }
         }
-        probeRenderer.dispose(); probeRenderer = null;
-        renderer = Mg(layer, atlas);
-        renderer.draw({...stone, ...best});
+        scratch.layerRenderer.draw({...stone, ...best});
         return layer.toDataURL('image/png').split(',')[1];
     } finally {
-        probeRenderer?.dispose();
-        renderer?.dispose();
-        scratch.releaseTimer = setTimeout(() => {
-            if (petScratch === scratch) releasePebblePet();
-        }, 0);
+        // An incomplete atlas would bake an empty texture into the cached program.
+        if (!scratch.atlasReady && petScratch === scratch) {
+            scratch.probeRenderer?.dispose();
+            scratch.layerRenderer?.dispose();
+            scratch.probeRenderer = null;
+            scratch.layerRenderer = null;
+        }
     }
 }

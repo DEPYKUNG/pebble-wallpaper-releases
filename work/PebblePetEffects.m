@@ -259,24 +259,40 @@ static const CGFloat EpisodeColumnGap = 8;
 }
 - (NSUInteger)rippleCount{return self.ripples.count;}
 - (void)updateAtTime:(NSTimeInterval)time anchor:(NSRect)anchor visible:(NSRect)visible {
-    for(NSDictionary *entry in self.ripples.copy){
-        NSPanel *panel=entry[@"panel"];double age=time-[entry[@"time"] doubleValue];
-        if(age>=.72){[panel close];[self.ripples removeObject:entry];}
-        else {PebblePetRippleView *view=(PebblePetRippleView *)panel.contentView;view.progress=MAX(0,age/.72);view.needsDisplay=YES;}
+    if (self.ripples.count) {
+        for(NSDictionary *entry in self.ripples.copy){
+            NSPanel *panel=entry[@"panel"];double age=time-[entry[@"time"] doubleValue];
+            if(age>=.72){[panel close];[self.ripples removeObject:entry];}
+            else {PebblePetRippleView *view=(PebblePetRippleView *)panel.contentView;view.progress=MAX(0,age/.72);view.needsDisplay=YES;}
+        }
     }
     if(self.message && self.expiry>time && self.speechEnabled) {
         NSRect frame=PebblePetBubbleFrame(anchor,visible,self.bubblePanel.frame.size);
-        [self.bubblePanel setFrame:frame display:YES];
         PebblePetBubbleView *view=(PebblePetBubbleView *)self.bubblePanel.contentView;
-        view.tailAbove=NSMidY(frame)<NSMidY(anchor);
-        [view updateGlassFrame];
-        NSRect label=view.label.frame;label.origin.y=view.tailAbove?14:22;view.label.frame=label;view.needsDisplay=YES;
+        // A resting stone keeps the same anchor. Relaying the frame and repainting
+        // the bubble at the pet timer rate does not move any pixels. The tail can
+        // still flip while the rect is clamped to a screen edge.
+        BOOL tailAbove=NSMidY(frame)<NSMidY(anchor);
+        BOOL placed=self.bubblePanel.isVisible && NSEqualRects(self.bubblePanel.frame, frame) && view.tailAbove==tailAbove;
+        if(!placed){
+            [self.bubblePanel setFrame:frame display:NO];
+            view.tailAbove=tailAbove;
+            [view updateGlassFrame];
+            NSRect label=view.label.frame;label.origin.y=view.tailAbove?14:22;view.label.frame=label;view.needsDisplay=YES;
+            if (view.restartFocus) {
+                CGFloat base = label.origin.y;
+                label.origin.y += 32;
+                view.label.frame = label;
+                view.restartButton.frame = NSMakeRect(view.beginBreak ? 18 : 68,base,100,25);
+                view.restButton.frame = NSMakeRect(122,base,100,25);
+            }
+            if (view.episodeURL) {
+                view.linkedText.frame = view.label.frame;
+                view.episodeButton.frame = NSMakeRect(NSMaxX(view.label.frame)+EpisodeColumnGap, NSMaxY(view.label.frame)-17, EpisodeColumnWidth, 19);
+            }
+            if (view.updateAction) view.episodeButton.frame = NSInsetRect(view.bounds,6,9);
+        }
         if (view.restartFocus) {
-            CGFloat base = label.origin.y;
-            label.origin.y += 32;
-            view.label.frame = label;
-            view.restartButton.frame = NSMakeRect(view.beginBreak ? 18 : 68,base,100,25);
-            view.restButton.frame = NSMakeRect(122,base,100,25);
             NSPoint mouse = [self.bubblePanel convertPointFromScreen:NSEvent.mouseLocation];
             BOOL overButton = NSPointInRect(mouse,view.restartButton.frame) ||
                 (view.beginBreak && NSPointInRect(mouse,view.restButton.frame));
@@ -284,21 +300,19 @@ static const CGFloat EpisodeColumnGap = 8;
             if (NSPointInRect(mouse,view.bounds)) self.expiry = MAX(self.expiry,time+.5);
         }
         if (view.episodeURL) {
-            view.linkedText.frame = label;
-            view.episodeButton.frame = NSMakeRect(NSMaxX(label)+EpisodeColumnGap, NSMaxY(label)-17, EpisodeColumnWidth, 19);
             NSPoint mouse = [self.bubblePanel convertPointFromScreen:NSEvent.mouseLocation];
             BOOL overLink = NSPointInRect(mouse, view.episodeButton.frame);
             self.bubblePanel.ignoresMouseEvents = !overLink;
             if (NSPointInRect(mouse, view.bounds)) self.expiry = MAX(self.expiry, time + .5);
         }
         if (view.updateAction) {
-            view.episodeButton.frame = NSInsetRect(view.bounds,6,9);
             NSPoint mouse = [self.bubblePanel convertPointFromScreen:NSEvent.mouseLocation];
             BOOL overButton = NSPointInRect(mouse,view.episodeButton.frame);
             self.bubblePanel.ignoresMouseEvents = !overButton;
             if (overButton) self.expiry = MAX(self.expiry,time+.5);
         }
-        self.bubblePanel.alphaValue=MAX(0,MIN(1,(self.expiry-time)/.18));
+        CGFloat fade=MAX(0,MIN(1,(self.expiry-time)/.18));
+        if (fabs(self.bubblePanel.alphaValue-fade)>0.001) self.bubblePanel.alphaValue=fade;
         if(!self.bubblePanel.isVisible){
             [self.bubblePanel orderFrontRegardless];
             if(!NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion){
@@ -309,7 +323,9 @@ static const CGFloat EpisodeColumnGap = 8;
                 [self.bubblePanel.contentView.layer addAnimation:pop forKey:@"speech-entry"];
             }
         }
-    } else {[self.bubblePanel orderOut:nil];self.message=nil;self.expiry=0;}
+    } else if (self.message || self.bubblePanel.isVisible) {
+        [self.bubblePanel orderOut:nil];self.message=nil;self.expiry=0;
+    }
 }
 - (void)clear {
     self.message=nil;self.expiry=0;[self.bubblePanel close];self.bubblePanel=nil;
