@@ -112,6 +112,7 @@ static NSMenu *AddSubmenu(NSMenu *menu, NSString *title) {
     if (!self.testPreviewPath && !self.petPreview) {
         NSApp.servicesProvider = self;
         NSUpdateDynamicServices();
+        [self startCosmosTimers];
     }
     if (!self.testPreviewPath) [self observeSmartPause];
     [self refreshDisplays:nil];
@@ -122,6 +123,8 @@ static NSMenu *AddSubmenu(NSMenu *menu, NSString *title) {
 }
 
 - (void)applicationWillTerminate:(NSNotification *)notification {
+    if (self.cosmosTimer) [self sampleCosmosTimers:nil];
+    [self.cosmosTimer invalidate];
     [self.pet invalidate];
     [self syncNativeDesktopBackground:YES];
 }

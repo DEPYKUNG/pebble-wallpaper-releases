@@ -154,7 +154,7 @@ elif (contents / 'Frameworks/Sparkle.framework').exists():
 
 run('clang', '-arch', 'arm64', '-arch', 'x86_64', '-mmacosx-version-min=13.0',
     '-fobjc-arc', '-fblocks', '-Os', '-Wl,-dead_strip', '-Wl,-x', '-framework', 'AppKit', '-framework', 'WebKit',
-    '-framework', 'CoreGraphics', '-framework', 'QuartzCore', '-framework', 'UniformTypeIdentifiers', '-I', str(generated),
+    '-framework', 'CoreGraphics', '-framework', 'CoreAudio', '-framework', 'QuartzCore', '-framework', 'UniformTypeIdentifiers', '-I', str(generated),
     *sparkle_flags, str(work / 'Pebble.m'),
     *(str(path) for path in sorted(work.glob('PebbleApp*.m'))),
     str(work / 'PebbleAlphaMask.c'), str(work / 'PebbleMenuIcon.m'), str(work / 'PebblePet.m'), str(work / 'PebblePetEffects.m'), str(work / 'PebblePetPhysics.m'), str(work / 'PebbleState.m'), str(work / 'PebbleWallpaperPolicy.m'), str(work / 'PebbleSettingsSurface.m'), str(work / 'PebbleChangelogView.m'), '-o', str(binary))

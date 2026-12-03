@@ -100,6 +100,10 @@ NSImage *PebbleMenuBarIcon(void);
 @end
 
 @interface PebbleApp : NSObject <NSApplicationDelegate>
+@property NSTimer *cosmosTimer;
+@property NSTextField *cosmosRuntimeLabel, *cosmosPlaybackLabel;
+@property NSTimeInterval cosmosLastSample;
+@property BOOL cosmosWasRunning, cosmosWasPlaying, cosmosSleeping;
 @property (strong) NSMenuItem *rethrowItem, *previousItem;
 @property (strong) NSStatusItem *statusItem;
 @property (strong) NSMenuItem *pauseItem;
@@ -364,4 +368,10 @@ NSImage *PebbleMenuBarIcon(void);
 - (void)sayPet:(id)sender;
 - (void)verifyPetUpdateDeferral;
 - (void)verifyPetRenderer:(WKWebView *)web then:(void (^)(void))next;
+@end
+
+@interface PebbleApp (CosmosTimers)
+- (void)startCosmosTimers;
+- (void)sampleCosmosTimers:(NSTimer *)timer;
+- (void)refreshCosmosLabels;
 @end
