@@ -123,7 +123,6 @@ static NSMenu *AddSubmenu(NSMenu *menu, NSString *title) {
 }
 
 - (void)applicationWillTerminate:(NSNotification *)notification {
-    if (self.cosmosTimer) [self sampleCosmosTimers:nil];
     [self.cosmosTimer invalidate];
     [self.pet invalidate];
     [self syncNativeDesktopBackground:YES];

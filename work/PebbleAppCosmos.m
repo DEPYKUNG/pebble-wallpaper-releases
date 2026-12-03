@@ -44,8 +44,8 @@ static BOOL CosmosHasAudioOutput(NSArray<NSRunningApplication *> *apps) {
 }
 
 - (void)cosmosWillSleep:(NSNotification *)note {
-    [self sampleCosmosTimers:nil];
     self.cosmosSleeping = YES;
+    self.cosmosSampleGeneration++;
     self.cosmosLastSample = 0;
 }
 
@@ -55,12 +55,24 @@ static BOOL CosmosHasAudioOutput(NSArray<NSRunningApplication *> *apps) {
 }
 
 - (void)sampleCosmosTimers:(NSTimer *)timer {
-    if (self.cosmosSleeping) return;
-    NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+    if (self.cosmosSleeping || self.cosmosSampling) return;
+    self.cosmosSampling = YES;
+    NSUInteger generation = self.cosmosSampleGeneration;
+    dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+        NSArray *apps = [NSRunningApplication runningApplicationsWithBundleIdentifier:CosmosBundleID];
+        BOOL running = apps.count > 0;
+        BOOL playing = running && CosmosHasAudioOutput(apps);
+        NSTimeInterval now = NSProcessInfo.processInfo.systemUptime;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            self.cosmosSampling = NO;
+            if (self.cosmosSleeping || generation != self.cosmosSampleGeneration) return;
+            [self recordCosmosSampleAt:now running:running playing:playing];
+        });
+    });
+}
+
+- (void)recordCosmosSampleAt:(NSTimeInterval)now running:(BOOL)running playing:(BOOL)playing {
     NSTimeInterval elapsed = now - self.cosmosLastSample;
-    NSArray *apps = [NSRunningApplication runningApplicationsWithBundleIdentifier:CosmosBundleID];
-    BOOL running = apps.count > 0;
-    BOOL playing = running && CosmosHasAudioOutput(apps);
     if (self.cosmosLastSample > 0 && elapsed > 0 && elapsed <= 2*SampleInterval) {
         NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
         if (running && self.cosmosWasRunning)
