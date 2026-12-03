@@ -294,11 +294,6 @@
     header.edgeInsets = NSEdgeInsetsMake(10, 0, 6, 0);
 
     NSMutableArray *cards = [NSMutableArray arrayWithObject:header];
-    self.cosmosRuntimeLabel = [NSTextField wrappingLabelWithString:@""];
-    self.cosmosPlaybackLabel = [NSTextField wrappingLabelWithString:@""];
-    [self refreshCosmosLabels];
-    [cards addObject:[self cardWithRows:@[self.cosmosRuntimeLabel, self.cosmosPlaybackLabel]]];
-
     NSURL *logURL = [NSBundle.mainBundle URLForResource:@"changelog" withExtension:@"json"];
     NSData *logData = logURL ? [NSData dataWithContentsOfURL:logURL] : nil;
     id entries = logData ? [NSJSONSerialization JSONObjectWithData:logData options:0 error:nil] : nil;

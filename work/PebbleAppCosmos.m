@@ -74,20 +74,34 @@ static BOOL CosmosHasAudioOutput(NSArray<NSRunningApplication *> *apps) {
     [self refreshCosmosLabels];
 }
 
+static void SetCosmosStat(NSTextField *label, NSString *text, NSString *prefix) {
+    if ([label.stringValue isEqualToString:text]) return;
+    NSMutableAttributedString *line = [[NSMutableAttributedString alloc] initWithString:text attributes:@{
+        NSFontAttributeName:[NSFont systemFontOfSize:12],
+        NSForegroundColorAttributeName:NSColor.secondaryLabelColor
+    }];
+    if (prefix.length && [text hasPrefix:prefix]) {
+        [line addAttributes:@{
+            NSFontAttributeName:[NSFont monospacedDigitSystemFontOfSize:15 weight:NSFontWeightSemibold],
+            NSForegroundColorAttributeName:NSColor.labelColor
+        } range:NSMakeRange(prefix.length,text.length-prefix.length)];
+    }
+    label.attributedStringValue = line;
+}
+
 - (void)refreshCosmosLabels {
     if (!self.cosmosRuntimeLabel) return;
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     NSInteger minutes = (NSInteger)([defaults doubleForKey:CosmosRunningSeconds]/60);
     NSString *runtime = [NSString stringWithFormat:@"石头在宇宙中漂浮了 %ld 小时 %ld 分钟",
         (long)(minutes/60), (long)(minutes%60)];
-    if (![self.cosmosRuntimeLabel.stringValue isEqualToString:runtime]) self.cosmosRuntimeLabel.stringValue = runtime;
+    SetCosmosStat(self.cosmosRuntimeLabel, runtime, @"石头在宇宙中漂浮了 ");
     if (@available(macOS 14.2, *)) {
         NSString *playback = [NSString localizedStringWithFormat:@"石头陪你在电波间漫游 %.2f 小时",
             [defaults doubleForKey:CosmosPlayingSeconds]/3600];
-        if (![self.cosmosPlaybackLabel.stringValue isEqualToString:playback])
-            self.cosmosPlaybackLabel.stringValue = playback;
+        SetCosmosStat(self.cosmosPlaybackLabel, playback, @"石头陪你在电波间漫游 ");
     } else {
-        self.cosmosPlaybackLabel.stringValue = @"播放时长需要 macOS 14.2 或更新版本";
+        SetCosmosStat(self.cosmosPlaybackLabel, @"播放时长需要 macOS 14.2 或更新版本", nil);
     }
 }
 @end

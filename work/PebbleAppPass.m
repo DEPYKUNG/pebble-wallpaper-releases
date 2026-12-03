@@ -117,7 +117,13 @@ static const NSInteger PassAuthorSeed = 13612;
         ]];
         return [self paneWithCards:@[back, card, [self badgesForStone:self.journalPassStone], actions]];
     }
-    return [self paneWithCards:@[card, actions]];
+    self.cosmosRuntimeLabel = [NSTextField wrappingLabelWithString:@""];
+    self.cosmosPlaybackLabel = [NSTextField wrappingLabelWithString:@""];
+    [self refreshCosmosLabels];
+    NSView *runtime = [self rowWithSymbol:@"clock" title:@"运行时长" subtitle:nil control:self.cosmosRuntimeLabel];
+    NSView *playback = [self rowWithSymbol:@"headphones" title:@"播放时长" subtitle:nil control:self.cosmosPlaybackLabel];
+    NSView *stats = [self settingsGroup:@"小宇宙 · 本机累计" containing:[self cardWithRows:@[runtime, playback]]];
+    return [self paneWithCards:@[card, stats, actions]];
 }
 
 - (void)capturePassForVerification {
