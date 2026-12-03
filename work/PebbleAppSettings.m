@@ -412,9 +412,9 @@
                      forOrientation:NSLayoutConstraintOrientationHorizontal];
 
     NSMutableArray *pieces = [NSMutableArray array];
-    if (symbol.length) {
-        NSImageView *icon = [NSImageView imageViewWithImage:
-            [self settingsIcon:symbol]];
+    NSImage *rowIcon = symbol.length ? [self settingsIcon:symbol] : nil;
+    if (rowIcon) {
+        NSImageView *icon = [NSImageView imageViewWithImage:rowIcon];
         icon.accessibilityElement = NO;
         [icon.widthAnchor constraintEqualToConstant:24].active = YES;
         [icon.heightAnchor constraintEqualToConstant:24].active = YES;
