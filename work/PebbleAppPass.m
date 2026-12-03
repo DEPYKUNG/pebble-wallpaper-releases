@@ -121,7 +121,7 @@ static const NSInteger PassAuthorSeed = 13612;
     self.cosmosPlaybackLabel = [NSTextField labelWithString:@""];
     [self refreshCosmosLabels];
     NSView *runtime = [self rowWithSymbol:@"gauge" title:@"运行时长" subtitle:nil control:self.cosmosRuntimeLabel];
-    NSView *playback = [self rowWithSymbol:nil title:@"播放时长" subtitle:nil control:self.cosmosPlaybackLabel];
+    NSView *playback = [self rowWithSymbol:@"waveform" title:@"播放时长" subtitle:nil control:self.cosmosPlaybackLabel];
     NSView *stats = [self settingsGroup:@"小宇宙 · 本机累计" containing:[self cardWithRows:@[runtime, playback]]];
     return [self paneWithCards:@[card, stats, actions]];
 }

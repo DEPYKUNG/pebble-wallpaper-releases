@@ -360,6 +360,11 @@
 - (NSImage *)settingsIcon:(NSString *)name {
     NSURL *url = [NSBundle.mainBundle URLForResource:name withExtension:@"png" subdirectory:@"kubai-settings"];
     NSImage *icon = [[NSImage alloc] initWithContentsOfURL:url];
+    if (!icon && [name isEqualToString:@"waveform"]) {
+        icon = [[NSImage imageWithSystemSymbolName:name accessibilityDescription:nil]
+            imageWithSymbolConfiguration:[NSImageSymbolConfiguration configurationWithPointSize:17
+                                                                                      weight:NSFontWeightRegular]];
+    }
     icon.size = NSMakeSize(24, 24);
     return icon;
 }
