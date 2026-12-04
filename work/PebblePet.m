@@ -71,16 +71,43 @@ static double PebbleAlphaAt(NSBitmapImageRep *bitmap, NSInteger x, NSInteger y) 
     return [bitmap colorAtX:x y:y].alphaComponent;
 }
 
-static void PebbleAttachAlphaPlane(NSBitmapImageRep *bitmap) {
+static NSData *PebbleAttachAlphaPlane(NSBitmapImageRep *bitmap) {
     const uint8_t *bytes = NULL;
     int width, height, bpr, stride, offset;
-    if (!PebbleImageBytes(bitmap, &bytes, &width, &height, &bpr, &stride, &offset)) return;
+    if (!PebbleImageBytes(bitmap, &bytes, &width, &height, &bpr, &stride, &offset)) return nil;
     int minX, minY, maxX, maxY;
     PebbleAlphaBounds(bytes, width, height, bpr, stride, offset, 0.08, &minX, &minY, &maxX, &maxY);
-    if (maxX < minX || !PebbleAlphaBytesAgree(bitmap, bytes, width, height, bpr, stride, offset, minX, minY, maxX, maxY)) return;
+    if (maxX < minX || !PebbleAlphaBytesAgree(bitmap, bytes, width, height, bpr, stride, offset, minX, minY, maxX, maxY)) return nil;
     NSMutableData *plane = [NSMutableData dataWithLength:(NSUInteger)width * (NSUInteger)height];
     PebbleAlphaPlane(bytes, width, height, bpr, stride, offset, plane.mutableBytes);
     objc_setAssociatedObject(bitmap, &PebbleAlphaPlaneKey, plane, OBJC_ASSOCIATION_RETAIN);
+    return plane;
+}
+
+static NSData *PebbleContactRows(NSBitmapImageRep *bitmap, NSData *plane) {
+    int width = (int)bitmap.pixelsWide, height = (int)bitmap.pixelsHigh;
+    NSMutableData *data = [NSMutableData dataWithLength:((width + 1) / 2) * sizeof(int)];
+    int *rows = data.mutableBytes;
+    if (plane) {
+        PebbleAlphaContactRows(plane.bytes, width, height, rows);
+    } else {
+        for (int x = 0; x < width; x += 2) {
+            int y = height - 1;
+            while (y >= 0 && [bitmap colorAtX:x y:y].alphaComponent < .5) y--;
+            rows[x / 2] = y;
+        }
+    }
+    return data;
+}
+
+static NSRange PebbleHeadphoneSpan(NSBitmapImageRep *bitmap) {
+    NSInteger row = (NSInteger)(bitmap.pixelsHigh * .34), first = -1, last = -1;
+    for (NSInteger column = 0; column < bitmap.pixelsWide; column++) {
+        if (PebbleAlphaAt(bitmap, column, row) < .5) continue;
+        if (first < 0) first = column;
+        last = column;
+    }
+    return last > first ? NSMakeRange(first, last - first) : NSMakeRange(0, 0);
 }
 
 static BOOL PebbleOpaqueBounds(NSBitmapImageRep *source, NSInteger *minX, NSInteger *minY, NSInteger *maxX, NSInteger *maxY) {
@@ -133,6 +160,8 @@ typedef NS_ENUM(NSInteger, PebblePetActivity) {
 @property NSUserDefaults *defaults;
 @property PebblePetView *petView;
 @property NSBitmapImageRep *bitmap;
+@property NSData *contactRows;
+@property NSRange headphoneSpan;
 @property NSData *stonePNGData;
 @property NSTimer *timer;
 @property (nonatomic) BOOL suspended,invalidated,moved,menuOpen;
@@ -267,22 +296,15 @@ static void FillPetProp(NSBezierPath *shape, NSColor *light, NSColor *dark) {
     [NSGraphicsContext restoreGraphicsState];
 }
 
-static NSRect PetOutingFrame(PebblePetActivity activity, NSRect art, NSRect bounds, NSBitmapImageRep *stone) {
+static NSRect PetOutingFrame(PebblePetActivity activity, NSRect art, NSRect bounds, NSRange headphoneSpan, NSInteger pixelsWide) {
     CGFloat scale=MAX(.8,MIN(1.25,NSWidth(bounds)/204));
     CGFloat x=MIN(NSMaxX(bounds)-56*scale-4,NSMaxX(art)-26*scale);
     CGFloat y=NSMinY(art)-3;
     if (activity==PebblePetActivityHeadphones) {
-        // Find the sides at the height where the cups meet this stone.
-        NSInteger row=(NSInteger)(stone.pixelsHigh*.34), first=-1,last=-1;
-        for (NSInteger column=0;column<stone.pixelsWide;column++) {
-            if (PebbleAlphaAt(stone, column, row)<.5) continue;
-            if (first<0) first=column;
-            last=column;
-        }
         CGFloat center=NSMidX(art);
-        if (last>first) {
-            center=NSMinX(art)+(first+last)*.5/stone.pixelsWide*NSWidth(art);
-            CGFloat span=(last-first)*NSWidth(art)/stone.pixelsWide;
+        if (headphoneSpan.length && pixelsWide > 0) {
+            center=NSMinX(art)+(headphoneSpan.location+NSMaxRange(headphoneSpan))*.5/pixelsWide*NSWidth(art);
+            CGFloat span=headphoneSpan.length*NSWidth(art)/pixelsWide;
             scale=MAX(.46,MIN(1.65,span/42));
         }
         x=center-28*scale;
@@ -297,10 +319,9 @@ static NSRect PetMicrophoneFrame(NSRect art, NSRect bounds) {
     return NSMakeRect(right-38*scale,NSMinY(art)-4,38*scale,53*scale);
 }
 
-static void DrawPetOuting(PebblePetActivity activity, NSRect art, NSRect bounds, CGFloat phase, NSBitmapImageRep *stone, BOOL lampOn) {
+static void DrawPetOuting(PebblePetActivity activity, NSRect frame, CGFloat phase, BOOL lampOn) {
     [NSGraphicsContext saveGraphicsState];
     NSAffineTransform *position=[NSAffineTransform transform];
-    NSRect frame = PetOutingFrame(activity,art,bounds,stone);
     CGFloat x=NSMinX(frame), y=NSMinY(frame), scale=NSWidth(frame)/56;
     [position translateXBy:x yBy:y];
     [position scaleBy:scale];
@@ -419,7 +440,8 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
 @implementation PebbleCampView
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
 - (void)drawRect:(NSRect)dirty {
-    DrawPetOuting(PebblePetActivityCamp,NSMakeRect(0,9,26,0),self.bounds,0,nil,self.owner.campLight);
+    NSRect frame = PetOutingFrame(PebblePetActivityCamp, NSMakeRect(0,9,26,0), self.bounds, NSMakeRange(0,0), 0);
+    DrawPetOuting(PebblePetActivityCamp, frame, 0, self.owner.campLight);
 }
 - (void)mouseDown:(NSEvent *)event {
     self.mouseOrigin = NSEvent.mouseLocation;
@@ -466,8 +488,10 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     [transform scaleXBy:1/owner.stretch yBy:owner.stretch];
     [transform translateXBy:-NSMidX(art) yBy:-NSMidY(art)];[transform concat];
     [owner.stoneImage drawInRect:stone fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1];
-    if (owner.activity==PebblePetActivityHeadphones)
-        DrawPetOuting(owner.activity,art,self.bounds,0,owner.bitmap,NO);
+    if (owner.activity==PebblePetActivityHeadphones) {
+        NSRect frame = PetOutingFrame(owner.activity, art, self.bounds, owner.headphoneSpan, owner.bitmap.pixelsWide);
+        DrawPetOuting(owner.activity, frame, 0, NO);
+    }
     [NSGraphicsContext restoreGraphicsState];
     if (owner.focusDeadline && !owner.takingFocusBreak) {
         NSTimeInterval remaining = owner.focusDeadline.timeIntervalSinceNow;
@@ -510,7 +534,8 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     }
     if (owner.activity>=PebblePetActivityCamp && owner.activity<=PebblePetActivityCook) {
         BOOL reduced=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
-        DrawPetOuting(owner.activity,owner.baseArtRect,self.bounds,reduced?0:CACurrentMediaTime()-owner.activityStart,owner.bitmap,owner.campLampOn);
+        DrawPetOuting(owner.activity, PetOutingFrame(owner.activity, owner.baseArtRect, self.bounds, NSMakeRange(0,0), 0),
+                      reduced ? 0 : CACurrentMediaTime()-owner.activityStart, owner.campLampOn);
     }
     if (owner.celebrateUntil>CACurrentMediaTime()) {
         CGFloat progress=1-(owner.celebrateUntil-CACurrentMediaTime())/.7;
@@ -645,7 +670,9 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     CGImageRef cropped=CGImageCreateWithImageInRect(source.CGImage,CGRectMake(minX,minY,maxX-minX+1,maxY-minY+1));
     if (!cropped) return NO;
     self.bitmap=[[NSBitmapImageRep alloc] initWithCGImage:cropped];
-    PebbleAttachAlphaPlane(self.bitmap);
+    // These contact samples depend on the cropped sprite, never on its pose.
+    self.contactRows = PebbleContactRows(self.bitmap, PebbleAttachAlphaPlane(self.bitmap));
+    self.headphoneSpan = PebbleHeadphoneSpan(self.bitmap);
     self.stoneImage=[[NSImage alloc] initWithCGImage:cropped size:NSMakeSize(CGImageGetWidth(cropped)/2.0,CGImageGetHeight(cropped)/2.0)];
     CGImageRelease(cropped);
     double red=0,green=0,blue=0,count=0;
@@ -693,7 +720,7 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     if (self.activity == PebblePetActivityPodcast)
         return PetMicrophoneFrame(self.artRect,self.petView.bounds);
     if (self.activity == PebblePetActivityHeadphones)
-        return PetOutingFrame(self.activity,self.artRect,self.petView.bounds,self.bitmap);
+        return PetOutingFrame(self.activity,self.artRect,self.petView.bounds,self.headphoneSpan,self.bitmap.pixelsWide);
     return NSZeroRect;
 }
 
@@ -896,23 +923,22 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
 }
 - (NSPoint)stoneContactAtPanelOrigin:(NSPoint)origin {
     NSRect art=self.artRect, stone=PebbleStoneDrawRect(art);
-    NSBitmapImageRep *bitmap=self.bitmap;
+    NSInteger width = self.bitmap.pixelsWide, height = self.bitmap.pixelsHigh;
+    const int *rows = self.contactRows.bytes;
     CGFloat radians=self.angle*M_PI/180;
     CGFloat sine=sin(radians),cosine=cos(radians);
     NSPoint center=NSMakePoint(NSMidX(art),NSMidY(art));
     NSPoint contact=NSMakePoint(NSMidX(stone),NSMinY(stone));
     CGFloat lowest=CGFLOAT_MAX;
-    for (NSInteger x=0;x<bitmap.pixelsWide;x+=2) {
-        for (NSInteger y=bitmap.pixelsHigh-1;y>=0;y--) {
-            if (PebbleAlphaAt(bitmap, x, y)<.5) continue;
-            CGFloat dx=(NSMinX(stone)+NSWidth(stone)*(x+.5)/bitmap.pixelsWide-center.x)/self.stretch;
-            CGFloat dy=(NSMinY(stone)+NSHeight(stone)*(1-(y+.5)/bitmap.pixelsHigh)-center.y)*self.stretch;
-            CGFloat pointY=center.y+dx*sine+dy*cosine;
-            if (pointY<lowest) {
-                lowest=pointY;
-                contact=NSMakePoint(center.x+dx*cosine-dy*sine,pointY);
-            }
-            break;
+    for (NSInteger x = 0; rows && x < width; x += 2) {
+        NSInteger y = rows[x / 2];
+        if (y < 0) continue;
+        CGFloat dx=(NSMinX(stone)+NSWidth(stone)*(x+.5)/width-center.x)/self.stretch;
+        CGFloat dy=(NSMinY(stone)+NSHeight(stone)*(1-(y+.5)/height)-center.y)*self.stretch;
+        CGFloat pointY=center.y+dx*sine+dy*cosine;
+        if (pointY<lowest) {
+            lowest=pointY;
+            contact=NSMakePoint(center.x+dx*cosine-dy*sine,pointY);
         }
     }
     return NSMakePoint(origin.x+contact.x,origin.y+contact.y);

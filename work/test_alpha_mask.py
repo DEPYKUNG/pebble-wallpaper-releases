@@ -1,6 +1,7 @@
 """Alpha-mask layout and threshold checks. No AppKit; safe on Linux."""
 from pathlib import Path
 import subprocess
+from tempfile import TemporaryDirectory
 
 work = Path(__file__).resolve().parent
 driver = r'''
@@ -55,6 +56,10 @@ int main(void) {
     uint8_t plane[8];
     PebbleAlphaPlane(image, 4, 2, 16, 4, 3, plane);
     CHECK(plane[0] == 20 && plane[1] == 21 && plane[6] == 255 && plane[7] == 0);
+    const uint8_t coverage[] = {128, 0, 127, 0, 255, 127, 0, 0, 0, 128};
+    int contact_rows[3];
+    PebbleAlphaContactRows(coverage, 5, 2, contact_rows);
+    CHECK(contact_rows[0] == 0 && contact_rows[1] == -1 && contact_rows[2] == 1);
 
     for (int byte = 0; byte < 256; byte++) {
         uint8_t pixel[4] = {1, 2, 3, (uint8_t)byte};
@@ -81,6 +86,14 @@ int main(void) {
         for (int y = 0; y < height && !failed; y++)
             for (int x = 0; x < width; x++)
                 CHECK(copy[y * width + x] == bytes[y * bytes_per_row + x * stride + 3]);
+        int rows[24];
+        PebbleAlphaContactRows(copy, width, height, rows);
+        for (int x = 0; x < width; x += 2) {
+            int bottom = -1;
+            for (int y = 0; y < height; y++)
+                if (bytes[y * bytes_per_row + x * stride + 3] / 255.0 >= .5) bottom = y;
+            CHECK(rows[x / 2] == bottom);
+        }
         free(copy);
         free(bytes);
     }
@@ -111,16 +124,16 @@ int main(void) {
 '''
 
 def main():
-    root = Path('/tmp/pebble-alpha-mask')
-    root.mkdir(exist_ok=True)
-    source = root / 'test.c'
-    source.write_text(driver)
-    binary = root / 'test'
-    subprocess.run([
-        'clang', '-Os', '-Wall', '-Wextra', '-Werror', '-I', str(work),
-        str(work / 'PebbleAlphaMask.c'), str(source), '-o', str(binary),
-    ], check=True)
-    subprocess.run([str(binary)], check=True)
+    with TemporaryDirectory(prefix='pebble-alpha-mask-') as scratch:
+        root = Path(scratch)
+        source = root / 'test.c'
+        source.write_text(driver)
+        binary = root / 'test'
+        subprocess.run([
+            'clang', '-Os', '-Wall', '-Wextra', '-Werror', '-I', str(work),
+            str(work / 'PebbleAlphaMask.c'), str(source), '-o', str(binary),
+        ], check=True)
+        subprocess.run([str(binary)], check=True)
 
 if __name__ == '__main__':
     main()

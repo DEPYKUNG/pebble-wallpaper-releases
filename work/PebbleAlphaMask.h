@@ -21,4 +21,8 @@ void PebbleAlphaBounds(const uint8_t *bytes, int width, int height, int bytes_pe
 void PebbleAlphaPlane(const uint8_t *bytes, int width, int height, int bytes_per_row,
     int pixel_stride, int alpha_offset, uint8_t *plane);
 
+// Last row with at least half coverage in columns 0, 2, 4, ... .
+// Each of the (width + 1) / 2 entries is -1 if that column has no contact.
+void PebbleAlphaContactRows(const uint8_t *plane, int width, int height, int *rows);
+
 #endif
