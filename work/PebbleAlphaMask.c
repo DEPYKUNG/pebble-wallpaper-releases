@@ -42,3 +42,11 @@ void PebbleAlphaPlane(const uint8_t *bytes, int width, int height, int bytes_per
         for (int x = 0; x < width; x++) dest[x] = row[(size_t)x * (size_t)pixel_stride + (size_t)alpha_offset];
     }
 }
+
+void PebbleAlphaContactRows(const uint8_t *plane, int width, int height, int *rows) {
+    for (int x = 0; x < width; x += 2) {
+        int y = height - 1;
+        while (y >= 0 && plane[(size_t)y * (size_t)width + (size_t)x] < 128) y--;
+        rows[x / 2] = y;
+    }
+}
