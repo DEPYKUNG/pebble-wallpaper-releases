@@ -5,9 +5,11 @@ from dataclasses import dataclass
 from hashlib import sha256
 from io import BytesIO
 import json
-from pathlib import Path
+import os
+from pathlib import Path, PurePosixPath
 import plistlib
 import re
+import stat
 import subprocess
 from tempfile import TemporaryDirectory
 from urllib.error import URLError
@@ -24,6 +26,8 @@ FEED_SIGNATURE = re.compile(
 VERSION = r'[0-9]+(?:\.[0-9]+){1,2}'
 BUILD = r'[1-9][0-9]*'
 MAX_ASSET_SIZE = 128 * 1024 * 1024
+APP_NAME = 'Pebble Wallpaper.app'
+APPLEDOUBLE_HEADER = bytes.fromhex('0005160700020000')
 
 
 @dataclass(frozen=True)
@@ -113,7 +117,7 @@ def verify_candidate(release, feed, archive):
     verify_signatures(release.key, [('appcast.xml', signed, feed_signature),
                                     (release.zip_name, archive, archive_signature)])
     with ZipFile(BytesIO(archive)) as bundle:
-        info = plistlib.loads(bundle.read('Pebble Wallpaper.app/Contents/Info.plist'))
+        info = plistlib.loads(bundle.read(f'{APP_NAME}/Contents/Info.plist'))
     metadata = {
         'CFBundleIdentifier': 'app.painted-pebble.wallpaper',
         'CFBundleShortVersionString': release.version,
@@ -125,6 +129,56 @@ def verify_candidate(release, feed, archive):
     }
     for name, expected in metadata.items():
         require(info.get(name) == expected, f'ZIP Info.plist mismatch: {name}')
+
+
+def verify_bundle_matches_archive(app, archive):
+    require(app.is_dir() and not app.is_symlink(), f'DMG is missing {APP_NAME}')
+    actual = {}
+    paths = set()
+    for directory, subdirs, files in os.walk(app, followlinks=False):
+        for name in [*subdirs, *files]:
+            path = Path(directory) / name
+            relative = path.relative_to(app).as_posix()
+            paths.add(relative)
+            if path.is_symlink():
+                actual[relative] = ('link', os.fsencode(path.readlink()))
+            elif path.is_file():
+                actual[relative] = ('file', sha256(path.read_bytes()).digest())
+
+    prefix = f'{APP_NAME}/'
+    seen = set()
+    with ZipFile(BytesIO(archive)) as bundle:
+        for entry in bundle.infolist():
+            if entry.is_dir() or not entry.filename.startswith(prefix):
+                continue
+            relative = entry.filename[len(prefix):]
+            require(relative not in seen, f'Duplicate ZIP bundle entry: {relative}')
+            seen.add(relative)
+            data = bundle.read(entry)
+            expected = actual.get(relative)
+            path = PurePosixPath(relative)
+            # ditto serializes macOS metadata next to the actual item in the ZIP.
+            # The mounted DMG keeps that metadata attached to the item instead.
+            if (expected is None and path.name.startswith('._') and len(path.name) > 2
+                    and path.with_name(path.name[2:]).as_posix() in paths
+                    and data.startswith(APPLEDOUBLE_HEADER)):
+                continue
+            require(expected is not None, f'Unexpected ZIP bundle entry: {relative}')
+            value = ('link', data) if stat.S_ISLNK(entry.external_attr >> 16) else ('file', sha256(data).digest())
+            require(value == expected, f'DMG and ZIP bundle differ: {relative}')
+    missing = actual.keys() - seen
+    require(not missing, f'DMG bundle entries missing from ZIP: {", ".join(sorted(missing))}')
+
+
+def verify_disk_image(dmg, archive):
+    subprocess.run(['hdiutil', 'verify', str(dmg)], check=True, timeout=90, stdout=subprocess.DEVNULL)
+    with TemporaryDirectory(prefix='pebble-verify-dmg-') as mountpoint:
+        subprocess.run(['hdiutil', 'attach', '-readonly', '-nobrowse', '-noautoopen',
+                        '-mountpoint', mountpoint, str(dmg)], check=True, timeout=90, stdout=subprocess.DEVNULL)
+        try:
+            verify_bundle_matches_archive(Path(mountpoint) / APP_NAME, archive)
+        finally:
+            subprocess.run(['hdiutil', 'detach', mountpoint], check=True, timeout=90, stdout=subprocess.DEVNULL)
 
 
 def latest_release(release):
@@ -165,6 +219,10 @@ def verify_published(release):
                 f'Public download disagrees with GitHub’s asset size or SHA256: {filename}')
         remote[filename] = data
     verify_candidate(release, remote['appcast.xml'], remote[release.zip_name])
+    with TemporaryDirectory(prefix='pebble-published-dmg-') as directory:
+        dmg = Path(directory) / release.dmg_name
+        dmg.write_bytes(remote[release.dmg_name])
+        verify_disk_image(dmg, remote[release.zip_name])
 
 
 def main():
@@ -182,10 +240,9 @@ def main():
             require(args.signed_dir and args.dmg, 'Candidate and preflight checks require --signed-dir and --dmg')
             require(args.dmg.name == release.dmg_name and args.dmg.stat().st_size > 0,
                     f'Expected a nonempty DMG named {release.dmg_name}')
-            subprocess.run(['hdiutil', 'verify', str(args.dmg)], check=True, timeout=90,
-                           stdout=subprocess.DEVNULL)
-            verify_candidate(release, (args.signed_dir / 'appcast.xml').read_bytes(),
-                             (args.signed_dir / release.zip_name).read_bytes())
+            archive = (args.signed_dir / release.zip_name).read_bytes()
+            verify_candidate(release, (args.signed_dir / 'appcast.xml').read_bytes(), archive)
+            verify_disk_image(args.dmg, archive)
             if args.phase == 'preflight':
                 verify_previous_build(release)
     except (ValueError, OSError, URLError, KeyError, ET.ParseError, BadZipFile,
