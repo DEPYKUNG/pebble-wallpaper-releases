@@ -31,8 +31,8 @@ static NSMenu *AddSubmenu(NSMenu *menu, NSString *title) {
                             in:PebbleTextureKeys count:PebbleTextureCount];
     self.palette = [self known:[NSUserDefaults.standardUserDefaults stringForKey:PalettePreference]
                             in:PebbleColorKeys count:PebbleColorCount];
-    self.backgroundPreset = [self known:[NSUserDefaults.standardUserDefaults stringForKey:BackgroundPreference]
-                                       in:BackgroundKeys count:BackgroundCount] ?: @"paper";
+    NSString *background = [defaults stringForKey:BackgroundPreference];
+    self.backgroundPreset = PebbleBackgroundIndex(background) == NSNotFound ? @"paper" : background;
     self.desktopWindows = [NSMutableDictionary dictionary];
     self.desktopControls = [NSMutableDictionary dictionary];
     self.rendererRecovery = [NSMapTable weakToStrongObjectsMapTable];

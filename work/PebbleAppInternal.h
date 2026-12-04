@@ -55,10 +55,27 @@ static const NSInteger TiltPresets[] = {-30, -15, 0, 15, 30};
 static const double RotationRates[] = {.5, 1, 1.5, 2};
 static NSString *const OriginalDesktopImagesKey = @"OriginalDesktopImages";
 static NSString *const BackgroundPreference = @"WallpaperBackground";
-static const char *const BackgroundKeys[] = {"nord6", "paper", "oat", "mistblue", "moss", "nord3", "charcoal", "nord0"};
-static NSString *const BackgroundLabels[] = {@"雾白", @"纸白", @"燕麦米", @"雾蓝", @"苔灰绿", @"石板灰", @"炭灰", @"深蓝灰"};
-static const NSUInteger BackgroundColors[] = {0xECEFF4, 0xEEEEE7, 0xDCD1BE, 0xA8B9C6, 0xA2AD9D, 0x4C566A, 0x383B3E, 0x2E3440};
-static const NSUInteger BackgroundCount = sizeof(BackgroundKeys) / sizeof(BackgroundKeys[0]);
+typedef struct {
+    __unsafe_unretained NSString *key;
+    __unsafe_unretained NSString *label;
+    uint32_t rgb;
+} PebbleBackground;
+static const PebbleBackground Backgrounds[] = {
+    {@"nord6", @"雾白", 0xECEFF4},
+    {@"paper", @"纸白", 0xEEEEE7},
+    {@"oat", @"燕麦米", 0xDCD1BE},
+    {@"mistblue", @"雾蓝", 0xA8B9C6},
+    {@"moss", @"苔灰绿", 0xA2AD9D},
+    {@"nord3", @"石板灰", 0x4C566A},
+    {@"charcoal", @"炭灰", 0x383B3E},
+    {@"nord0", @"深蓝灰", 0x2E3440},
+};
+static const NSUInteger BackgroundCount = sizeof(Backgrounds) / sizeof(Backgrounds[0]);
+static inline NSUInteger PebbleBackgroundIndex(NSString *key) {
+    for (NSUInteger index = 0; index < BackgroundCount; index++)
+        if ([key isEqualToString:Backgrounds[index].key]) return index;
+    return NSNotFound;
+}
 static NSString *const PassPreference = @"WallpaperPassNumber";
 // No. 01 belongs to the author of the original pebble and No. 02 to this app's
 // author, so automatic numbers begin at 03 and those two are never handed out.

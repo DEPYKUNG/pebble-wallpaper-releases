@@ -126,9 +126,27 @@
     }];
 }
 
+static double LinearBackgroundChannel(uint32_t byte) {
+    double channel = byte / 255.0;
+    return channel <= 0.04045 ? channel / 12.92 : pow((channel + 0.055) / 1.055, 2.4);
+}
+
 - (void)verifyBackgroundPicker:(WKWebView *)web then:(void (^)(void))next {
     [self backgroundPicker];
     NSString *original = self.backgroundPreset;
+    NSMutableSet<NSString *> *keys = [NSMutableSet set];
+    double previous = 2;
+    for (NSUInteger i = 0; i < BackgroundCount; i++) {
+        PebbleBackground background = Backgrounds[i];
+        uint32_t rgb = background.rgb;
+        double lightness = .2126 * LinearBackgroundChannel(rgb >> 16) +
+            .7152 * LinearBackgroundChannel((rgb >> 8) & 255) + .0722 * LinearBackgroundChannel(rgb & 255);
+        if ([keys containsObject:background.key] || lightness >= previous ||
+            ![self.backgroundButtons[i].accessibilityLabel isEqualToString:background.label]) exit(8);
+        [keys addObject:background.key];
+        previous = lightness;
+    }
+    if (PebbleBackgroundIndex(@"paper") == NSNotFound || PebbleBackgroundIndex(@"unknown") != NSNotFound) exit(8);
     [web callAsyncJavaScript:
         @"const frame = () => { window.pebbleRedraw(); return document.querySelector('canvas').toDataURL(); };"
          "return {preset: document.documentElement.dataset.pebbleBackground, frame: frame()};"
@@ -137,12 +155,13 @@
             if (error || ![before[@"preset"] isEqual:original]) exit(8);
             [self verifyBackgroundAtIndex:0 initialFrame:before[@"frame"] web:web then:^{
                 for (NSButton *choice in self.backgroundButtons) {
-                    if ([original isEqual:@(BackgroundKeys[choice.tag])]) {
+                    if ([original isEqualToString:Backgrounds[choice.tag].key]) {
                         [choice performClick:nil];
                         break;
                     }
                 }
-                NSLog(@"All eight backgrounds applied without replacing the stone.");
+                NSLog(@"All %lu unique backgrounds are ordered light to dark and apply without replacing the stone.",
+                      (unsigned long)BackgroundCount);
                 next();
             }];
         }];
@@ -160,12 +179,13 @@
                      "color: getComputedStyle(document.body).backgroundColor,"
                      "texture: getComputedStyle(document.body).backgroundImage !== 'none'})";
     [web evaluateJavaScript:read completionHandler:^(NSDictionary *result, NSError *error) {
-        NSUInteger rgb = BackgroundColors[index];
+        PebbleBackground background = Backgrounds[index];
+        NSUInteger rgb = background.rgb;
         NSString *color = [NSString stringWithFormat:@"rgb(%lu, %lu, %lu)",
             (unsigned long)((rgb >> 16) & 255), (unsigned long)((rgb >> 8) & 255), (unsigned long)(rgb & 255)];
-        NSString *asset = [@"background-" stringByAppendingString:@(BackgroundKeys[index])];
+        NSString *asset = [@"background-" stringByAppendingString:background.key];
         BOOL expectedTexture = [NSBundle.mainBundle URLForResource:asset withExtension:@"jpg"] != nil;
-        if (error || [result[@"texture"] boolValue] != expectedTexture || ![result[@"preset"] isEqual:@(BackgroundKeys[index])] ||
+        if (error || [result[@"texture"] boolValue] != expectedTexture || ![result[@"preset"] isEqual:background.key] ||
             ![result[@"color"] isEqual:color] || ![result[@"frame"] isEqual:frame]) exit(8);
         [self verifyBackgroundAtIndex:index + 1 initialFrame:frame web:web then:next];
     }];

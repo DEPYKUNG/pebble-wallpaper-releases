@@ -193,19 +193,28 @@
 }
 
 - (NSString *)backgroundConfigScript {
-    NSUInteger index = 0;
-    while (index + 1 < BackgroundCount && ![self.backgroundPreset isEqualToString:@(BackgroundKeys[index])]) index++;
-    NSURL *texture = [NSBundle.mainBundle URLForResource:[@"background-" stringByAppendingString:self.backgroundPreset]
+    NSUInteger index = PebbleBackgroundIndex(self.backgroundPreset);
+    if (index == NSNotFound) index = PebbleBackgroundIndex(@"paper");
+    PebbleBackground background = Backgrounds[index];
+    // Startup scripts are refreshed on every stone change. Bundle assets are
+    // immutable for the life of the process, so encode each texture only once.
+    static NSMutableDictionary<NSString *, NSString *> *scripts;
+    if (!scripts) scripts = [NSMutableDictionary dictionary];
+    NSString *cached = scripts[background.key];
+    if (cached) return cached;
+    NSURL *texture = [NSBundle.mainBundle URLForResource:[@"background-" stringByAppendingString:background.key]
                                            withExtension:@"jpg"];
     NSData *data = texture ? [NSData dataWithContentsOfURL:texture] : nil;
     NSString *image = data ? [@"data:image/jpeg;base64," stringByAppendingString:[data base64EncodedStringWithOptions:0]] : @"";
-    return [NSString stringWithFormat:
+    NSString *script = [NSString stringWithFormat:
         @"document.documentElement.dataset.pebbleBackground = '%@';"
          "document.documentElement.style.setProperty('--wallpaper-background', '#%06lX');"
          "window.pebbleBackdrop=null;"
          "if('%@'){window.pebbleBackdrop=new Image();window.pebbleBackdrop.src='%@';}"
          "document.documentElement.style.setProperty('--wallpaper-texture',window.pebbleBackdrop?'url('+window.pebbleBackdrop.src+')':'none');",
-        self.backgroundPreset, (unsigned long)BackgroundColors[index], data ? @"1" : @"", image];
+        background.key, (unsigned long)background.rgb, data ? @"1" : @"", image];
+    scripts[background.key] = script;
+    return script;
 }
 
 - (NSString *)rendererConfigScript {
