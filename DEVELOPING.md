@@ -92,5 +92,5 @@ P2 渲染构建：`work/renderer_build.py` 负责离线组装；自有 JavaScrip
 
 1. 递增 `work/update-release.json` 的版本和 Build，在 `work/changelog.json` 增加同一条记录。运行独立回归、完整构建和 Sparkle 回环。回环覆盖拒绝时不请求 ZIP、批准后恢复自动下载偏好、设置打开时延迟安装和安装后重新启动。
 2. 从合并后的提交运行 `package.py` 生成 DMG。将同一构建的 App 交给签名机运行 `python3 work/release_update.py "<App 路径>" "<签名目录>"`。
-3. 运行 `python3 work/verify_release.py preflight --signed-dir "<签名目录>" --dmg "<DMG 路径>"`。通过后将 DMG、ZIP、appcast.xml 上传到同一草稿，核对资产再发布为 Latest。
-4. 运行 `python3 work/verify_release.py published`。它会校验 Latest 和无需登录即可下载的三个产物，并用公开密钥核验更新签名。GitHub CLI 用于读取 Release 元数据。
+3. 运行 `python3 work/verify_release.py preflight --signed-dir "<签名目录>" --dmg "<DMG 路径>"`。预检会核验更新签名，并只读挂载 DMG，确认其中的 App 文件和符号链接与签名 ZIP 一致。通过后将三份产物上传到同一草稿，核对资产再发布为 Latest。
+4. 运行 `python3 work/verify_release.py published`。它会核验 Latest、公开下载的三个产物、更新签名和两个包内的 App。GitHub CLI 用于读取 Release 元数据。
