@@ -925,6 +925,7 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     NSRect art=self.artRect, stone=PebbleStoneDrawRect(art);
     NSInteger width = self.bitmap.pixelsWide, height = self.bitmap.pixelsHigh;
     const int *rows = self.contactRows.bytes;
+    CGFloat stretch = self.stretch;
     CGFloat radians=self.angle*M_PI/180;
     CGFloat sine=sin(radians),cosine=cos(radians);
     NSPoint center=NSMakePoint(NSMidX(art),NSMidY(art));
@@ -933,8 +934,8 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     for (NSInteger x = 0; rows && x < width; x += 2) {
         NSInteger y = rows[x / 2];
         if (y < 0) continue;
-        CGFloat dx=(NSMinX(stone)+NSWidth(stone)*(x+.5)/width-center.x)/self.stretch;
-        CGFloat dy=(NSMinY(stone)+NSHeight(stone)*(1-(y+.5)/height)-center.y)*self.stretch;
+        CGFloat dx=(NSMinX(stone)+NSWidth(stone)*(x+.5)/width-center.x)/stretch;
+        CGFloat dy=(NSMinY(stone)+NSHeight(stone)*(1-(y+.5)/height)-center.y)*stretch;
         CGFloat pointY=center.y+dx*sine+dy*cosine;
         if (pointY<lowest) {
             lowest=pointY;
