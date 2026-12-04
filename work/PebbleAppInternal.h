@@ -13,6 +13,7 @@
 #import "PebbleWallpaperPolicy.h"
 #import "PebbleSettingsSurface.h"
 #import "PebbleChangelogView.h"
+@class PebbleCosmosClock;
 #if __has_include(<Sparkle/Sparkle.h>)
 #import <Sparkle/Sparkle.h>
 #endif
@@ -102,9 +103,9 @@ NSImage *PebbleMenuBarIcon(void);
 @interface PebbleApp : NSObject <NSApplicationDelegate>
 @property NSTimer *cosmosTimer;
 @property NSTextField *cosmosRuntimeLabel, *cosmosPlaybackLabel;
-@property NSTimeInterval cosmosLastSample;
-@property BOOL cosmosWasRunning, cosmosWasPlaying, cosmosSleeping, cosmosSampling;
-@property NSUInteger cosmosSampleGeneration;
+@property (strong) PebbleCosmosClock *cosmosClock;
+@property (copy) NSArray<NSNumber *> *cosmosProcessIDs;
+@property BOOL cosmosSampling;
 @property (strong) NSMenuItem *rethrowItem, *previousItem;
 @property (strong) NSStatusItem *statusItem;
 @property (strong) NSMenuItem *pauseItem;
@@ -373,6 +374,6 @@ NSImage *PebbleMenuBarIcon(void);
 
 @interface PebbleApp (CosmosTimers)
 - (void)startCosmosTimers;
-- (void)sampleCosmosTimers:(NSTimer *)timer;
+- (void)stopCosmosTimers;
 - (void)refreshCosmosLabels;
 @end

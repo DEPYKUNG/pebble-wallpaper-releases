@@ -6,6 +6,7 @@
     if (!self.settings) [self buildSettings];
     [NSApp activateIgnoringOtherApps:YES];
     [self.settings makeKeyAndOrderFront:nil];
+    if (self.selectedSettingsPane == PassPaneIndex) [self refreshCosmosLabels];
 }
 
 - (void)buildSettings {
