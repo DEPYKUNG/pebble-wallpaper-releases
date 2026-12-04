@@ -192,13 +192,16 @@ NSImage *PebbleMenuBarIcon(void);
 @property (strong) SPUStandardUpdaterController *updaterController;
 @property (copy) void (^pendingInstall)(void);
 @property BOOL installationRequested;
-@property BOOL userApprovedUpdate, restoreAutomaticDownloadSetting;
+@property BOOL userApprovedUpdate;
+@property BOOL observingUpdateIdle;
 @property BOOL backgroundUpdateFound;
 #endif
 @end
 
 #if __has_include(<Sparkle/Sparkle.h>)
 @interface PebbleApp (Updates) <SPUUpdaterDelegate>
+- (void)restoreTemporaryAutomaticDownloads:(SPUUpdater *)updater;
+- (BOOL)handleApprovedUpdateObservation:(SPUUpdater *)updater context:(void *)context;
 - (BOOL)updater:(SPUUpdater *)updater willInstallUpdateOnQuit:(SUAppcastItem *)item
     immediateInstallationBlock:(void (^)(void))install;
 - (void)stageUpdateInstallation:(void (^)(void))install;
@@ -390,6 +393,7 @@ NSImage *PebbleMenuBarIcon(void);
 @end
 
 @interface PebbleApp (CosmosTimers)
+- (BOOL)handleCosmosObservation:(void *)context;
 - (void)startCosmosTimers;
 - (void)stopCosmosTimers;
 - (void)refreshCosmosLabels;

@@ -68,14 +68,19 @@ static NSMenu *AddSubmenu(NSMenu *menu, NSString *title) {
 #if __has_include(<Sparkle/Sparkle.h>)
     if (!self.testPreviewPath && !self.shotPath && !self.settingsPreview && !self.petPreview) {
         self.updaterController = [[SPUStandardUpdaterController alloc]
-            initWithStartingUpdater:YES updaterDelegate:self userDriverDelegate:nil];
+            initWithStartingUpdater:NO updaterDelegate:self userDriverDelegate:nil];
+        SPUUpdater *updater = self.updaterController.updater;
+        [self restoreTemporaryAutomaticDownloads:updater];
+        [self.updaterController startUpdater];
         NSMenuItem *updateItem = [menu addItemWithTitle:@"检查更新…"
             action:@selector(checkForUpdates:) keyEquivalent:@""];
         updateItem.target = self.updaterController;
 #ifdef PEBBLE_UPDATE_TEST
-        if ([NSProcessInfo.processInfo.arguments containsObject:@"--check-for-updates"]) {
-            self.updaterController.updater.automaticallyDownloadsUpdates = YES;
-            [self.updaterController.updater checkForUpdatesInBackground];
+        NSArray *arguments = NSProcessInfo.processInfo.arguments;
+        if ([arguments containsObject:@"--approve-update-test"] ||
+            [arguments containsObject:@"--decline-update-test"]) {
+            updater.automaticallyDownloadsUpdates = NO;
+            [updater checkForUpdatesInBackground];
         }
 #endif
     }
@@ -126,6 +131,15 @@ static NSMenu *AddSubmenu(NSMenu *menu, NSString *title) {
     [self stopCosmosTimers];
     [self.pet invalidate];
     [self syncNativeDesktopBackground:YES];
+}
+
+- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object
+                        change:(NSDictionary<NSKeyValueChangeKey, id> *)change context:(void *)context {
+    if ([self handleCosmosObservation:context]) return;
+#if __has_include(<Sparkle/Sparkle.h>)
+    if ([self handleApprovedUpdateObservation:object context:context]) return;
+#endif
+    [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
 }
 
 - (void)quit:(id)sender {
