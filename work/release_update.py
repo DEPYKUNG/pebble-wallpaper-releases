@@ -7,6 +7,9 @@ import re
 import subprocess
 from tempfile import TemporaryDirectory
 from urllib.parse import urljoin, urlsplit
+from zipfile import BadZipFile
+
+from quote_packaging import APP_INFO, quote_source, require_public_quotes, verify_archived_quotes
 
 
 parser = argparse.ArgumentParser()
@@ -19,8 +22,16 @@ args = parser.parse_args()
 
 app = args.app.resolve()
 destination = args.destination.resolve()
-with (app / 'Contents/Info.plist').open('rb') as info:
-    metadata = plistlib.load(info)
+work = Path(__file__).resolve().parent
+try:
+    info = (app / APP_INFO).read_bytes()
+    metadata = plistlib.loads(info)
+    if not isinstance(metadata, dict):
+        raise ValueError('Expected an app metadata dictionary in Info.plist')
+    public_quotes = quote_source(work, preview=False).read_bytes()
+    require_public_quotes(app, metadata, public_quotes)
+except (OSError, ValueError, plistlib.InvalidFileException) as error:
+    parser.error(str(error))
 feed = metadata.get('SUFeedURL')
 key = metadata.get('SUPublicEDKey')
 if not feed or not key or not metadata.get('SURequireSignedFeed'):
@@ -46,13 +57,8 @@ if parsed.hostname == 'github.com' and github_release_feed:
     releases_path = github_release_feed.group(1)
     download_prefix = urljoin(feed, f'{releases_path}/download/v{version}-{build}/')
 
-work = Path(__file__).resolve().parent
 sparkle = work / 'vendor/Sparkle/bin'
 account = ['--account', args.account]
-if not args.test_key_file:
-    actual_key = subprocess.check_output([str(sparkle / 'generate_keys'), *account, '-p'], text=True).strip()
-    if actual_key != key:
-        parser.error('The signing key does not match the public key embedded in the app')
 
 subprocess.run(['codesign', '--verify', '--strict', '--deep', str(app)], check=True)
 destination.mkdir(parents=True, exist_ok=True)
@@ -62,9 +68,19 @@ if archive.exists():
 with TemporaryDirectory(prefix='.sparkle-', dir=destination) as scratch, \
      TemporaryDirectory(prefix='signing-', dir=work) as private_directory:
     staging = Path(scratch)
+    staged_archive = staging / archive.name
+    staged_feed = staging / feed_name
+    subprocess.run(['ditto', '-c', '-k', '--keepParent', str(app), str(staged_archive)], check=True)
+    try:
+        verify_archived_quotes(staged_archive, app.name, info, public_quotes)
+    except (OSError, ValueError, BadZipFile) as error:
+        parser.error(str(error))
     if args.test_key_file:
         private_key = args.test_key_file.resolve()
     else:
+        actual_key = subprocess.check_output([str(sparkle / 'generate_keys'), *account, '-p'], text=True).strip()
+        if actual_key != key:
+            parser.error('The signing key does not match the public key embedded in the app')
         # Export with the same Keychain tool that owns the entry. Other Sparkle
         # executables can sign through stdin without requesting their own access.
         private_key = Path(private_directory) / 'ed25519'
@@ -72,9 +88,6 @@ with TemporaryDirectory(prefix='.sparkle-', dir=destination) as scratch, \
         private_key.chmod(0o600)
     signing = ['--ed-key-file', '-']
     private_seed = private_key.read_bytes()
-    staged_archive = staging / archive.name
-    staged_feed = staging / feed_name
-    subprocess.run(['ditto', '-c', '-k', '--keepParent', str(app), str(staged_archive)], check=True)
     if args.notes:
         staged_archive.with_suffix('.md').write_text(args.notes.read_text())
     subprocess.run([

@@ -14,6 +14,7 @@ from PIL import Image
 
 from installer_art import build_icon, make_background
 from changelog import recent_releases
+from quote_packaging import PUBLIC_QUOTES, PREVIEW_QUOTE_ID, PREVIEW_QUOTE_KEY, quote_source
 from renderer_build import build_renderer, RendererBuildError
 
 
@@ -25,16 +26,31 @@ work = Path(__file__).resolve().parent
 release_config = work / 'update-release.json'
 release_defaults = json.loads(release_config.read_text()) if release_config.exists() else {}
 parser = argparse.ArgumentParser()
-parser.add_argument('--update-feed', default=release_defaults.get('feed'))
-parser.add_argument('--update-key', default=release_defaults.get('public_key'))
+parser.add_argument('--update-feed')
+parser.add_argument('--update-key')
 parser.add_argument('--version', default=release_defaults.get('version', '1.5'))
 parser.add_argument('--build', default=release_defaults.get('build', '6'))
 parser.add_argument('--staging', type=Path, default=work.parent / 'build')
 parser.add_argument('--installer-output', type=Path)
 parser.add_argument('--app-only', action='store_true')
+parser.add_argument('--preview-local-quotes', action='store_true',
+                    help='Build an isolated app with the unpublished local quote corpus and no updates')
 parser.add_argument('--local-update-test', action='store_true')
 parser.add_argument('--test-identifier', default='app.painted-pebble.wallpaper.updatetest')
 args = parser.parse_args()
+
+if args.preview_local_quotes:
+    if not args.app_only or args.local_update_test or args.update_feed or args.update_key or args.installer_output:
+        parser.error('--preview-local-quotes requires --app-only and is incompatible with updates or a DMG')
+else:
+    if args.update_feed is None:
+        args.update_feed = release_defaults.get('feed')
+    if args.update_key is None:
+        args.update_key = release_defaults.get('public_key')
+try:
+    quotes = quote_source(work, preview=args.preview_local_quotes)
+except ValueError as error:
+    parser.error(str(error))
 
 if bool(args.update_feed) != bool(args.update_key):
     parser.error('--update-feed and --update-key must be specified together')
@@ -59,17 +75,12 @@ output = work.parent / 'outputs'
 output.mkdir(exist_ok=True)
 staging = args.staging.resolve()
 staging.mkdir(parents=True, exist_ok=True)
-app = staging / 'Pebble Wallpaper.app'
+app = staging / ('Pebble Wallpaper Quote Preview.app' if args.preview_local_quotes else 'Pebble Wallpaper.app')
 contents = app / 'Contents'
 resources = contents / 'Resources'
 resources.mkdir(parents=True, exist_ok=True)
-quotes = work / ('pet-quotes.local.json' if args.app_only and (work / 'pet-quotes.local.json').exists() else 'pet-quotes.json')
 shutil.copyfile(work / 'pet-episode-planet.png', resources / 'pet-episode-planet.png')
-bundled_quotes = resources / 'pet-quotes.json'
-if quotes.exists():
-    shutil.copyfile(quotes, bundled_quotes)
-else:
-    bundled_quotes.unlink(missing_ok=True)
+shutil.copyfile(quotes, resources / PUBLIC_QUOTES)
 
 try:
     notes = recent_releases(json.loads((work / 'changelog.json').read_text()), args.version, args.build,
@@ -98,10 +109,11 @@ except RendererBuildError as error:
 
 with (contents / 'Info.plist').open('wb') as info:
     plistlib.dump({
-        'CFBundleDisplayName': 'Pebble Wallpaper',
+        'CFBundleDisplayName': app.stem,
         'CFBundleName': 'Pebble Wallpaper',
         'CFBundleIconFile': icon.name,
-        'CFBundleIdentifier': args.test_identifier if args.local_update_test else 'app.painted-pebble.wallpaper',
+        'CFBundleIdentifier': (PREVIEW_QUOTE_ID if args.preview_local_quotes else
+                               args.test_identifier if args.local_update_test else 'app.painted-pebble.wallpaper'),
         'CFBundleExecutable': 'Pebble',
         'CFBundlePackageType': 'APPL',
         'CFBundleShortVersionString': args.version,
@@ -109,6 +121,7 @@ with (contents / 'Info.plist').open('wb') as info:
         'LSMinimumSystemVersion': '13.0',
         'LSUIElement': True,
         'NSHighResolutionCapable': True,
+        **({PREVIEW_QUOTE_KEY: True} if args.preview_local_quotes else {}),
         'NSServices': [{
             'NSMenuItem': {'default': '让石头丢进废纸篓'},
             'NSMessage': 'pebbleTrashDesktopFile',
@@ -126,9 +139,8 @@ with (contents / 'Info.plist').open('wb') as info:
             'SURequireSignedFeed': True,
             'SUVerifyUpdateBeforeExtraction': True,
             'SUEnableAutomaticChecks': True,
-            # Sparkle polls the appcast; there is no push. SUAutomaticallyUpdate is
-            # the key that makes it download in the background and stage the install,
-            # which Sparkle then applies the next time the app quits.
+            # Sparkle polls the appcast. The app asks for consent before
+            # allowing a background check to proceed with the update.
             'SUAutomaticallyUpdate': True,
             'SUScheduledCheckInterval': 86400,
         } if args.update_feed else {}),
