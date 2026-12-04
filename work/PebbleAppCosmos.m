@@ -63,17 +63,14 @@ static PebbleCosmosClock *LoadCosmosClock(void) {
     self.cosmosClock = nil;
 }
 
-- (void)observeValueForKeyPath:(NSString *)keyPath ofObject:(id)object
-                        change:(NSDictionary<NSKeyValueChangeKey,id> *)change context:(void *)context {
-    if (context != RunningApplicationsObservation) {
-        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
-        return;
-    }
+- (BOOL)handleCosmosObservation:(void *)context {
+    if (context != RunningApplicationsObservation) return NO;
     // Process list changes arrive on the main run loop. Defer the read until
     // the notification has finished updating the workspace scan.
     dispatch_async(dispatch_get_main_queue(), ^{
         if (self.cosmosClock && !self.cosmosClock.isSleeping) [self updateCosmosProcesses];
     });
+    return YES;
 }
 
 - (void)updateCosmosProcesses {

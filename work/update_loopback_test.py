@@ -1,12 +1,9 @@
-"""Verify the whole automatic update path against a loopback appcast.
+"""Verify consent, automatic installation, and relaunch against a loopback appcast.
 
 Builds two throwaway update-test bundles, signs the newer one into a feed served
-from localhost, then launches the older one and waits for Sparkle to download,
-install and relaunch it with no interface shown. The assertion is that the
-installed bundle's CFBundleVersion changed on disk *and* that the wallpaper came
-back up as a new process, which is the step the earlier install-on-quit harness
-never reached. A silent install that replaces the bundle but fails to relaunch
-would leave the user with no wallpaper until their next login.
+from localhost, and substitutes the choice in the real background invitation.
+Declining must preserve the old build without requesting the ZIP. Approving
+must download it, restore the original download setting, and relaunch a new PID.
 """
 
 import argparse
@@ -72,9 +69,17 @@ def installed_build(app):
         return None
 
 
+archive_requested = threading.Event()
+
+
 class QuietHandler(SimpleHTTPRequestHandler):
     def log_message(self, format, *handler_args):
         pass
+
+    def do_GET(self):
+        if self.path.split('?', 1)[0].endswith('.zip'):
+            archive_requested.set()
+        super().do_GET()
 
 
 test_identifier = f'app.painted-pebble.test{uuid.uuid4().hex}.updatetest'
@@ -127,9 +132,30 @@ try:
     if before != args.installed_build:
         raise SystemExit(f'Expected build {args.installed_build} on disk, found {before}')
 
-    print('Launching the installed build with an automatic background check...')
+    print('Declining the background update invitation...')
     with log.open('wb') as stream:
-        launch_args = [str(binary), '--check-for-updates']
+        declined = subprocess.Popen([str(binary), '--decline-update-test'],
+                                    stdout=stream, stderr=stream)
+        try:
+            deadline = time.monotonic() + args.timeout
+            while time.monotonic() < deadline and declined.poll() is None:
+                if archive_requested.is_set():
+                    raise SystemExit('Sparkle requested the archive before approval')
+                if 'Loopback: declined update invitation.' in log.read_text(errors='replace'):
+                    break
+                time.sleep(.1)
+            else:
+                raise SystemExit('The background check did not reach the decline choice')
+            if archive_requested.wait(1) or declined.poll() is not None or installed_build(app) != before:
+                raise SystemExit('Declining the update did not preserve the running old build')
+        finally:
+            if declined.poll() is None:
+                declined.terminate()
+                declined.wait(timeout=10)
+
+    print('Approving the background update invitation...')
+    with log.open('ab') as stream:
+        launch_args = [str(binary), '--approve-update-test']
         if args.install_mode == 'settings':
             launch_args.append('--defer-update-test')
         launched = subprocess.Popen(launch_args,
@@ -175,7 +201,10 @@ if not replaced:
 if not passed:
     raise SystemExit(f'Build {args.update_build} was installed but the wallpaper '
                      'never relaunched, which would leave the desktop bare.')
+if not archive_requested.is_set() or any(message not in transcript for message in (
+        'Loopback: approved update invitation.', 'Loopback: automatic download preference restored.')):
+    raise SystemExit('The approval, download, or preference restoration path was not exercised')
 if args.install_mode == 'settings' and 'Update deferred while settings are open; closing settings now.' not in transcript:
     raise SystemExit('The deferred-settings installation path was not exercised')
-print(f'Silent install and relaunch verified: '
+print(f'Consent, preference restoration, silent install and relaunch verified: '
       f'build {args.installed_build} -> {args.update_build}')
