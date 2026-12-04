@@ -138,7 +138,7 @@
 - (void)selectBackground:(NSButton *)sender {
     NSUInteger index = (NSUInteger)sender.tag;
     if (index >= BackgroundCount) return;
-    self.backgroundPreset = @(BackgroundKeys[index]);
+    self.backgroundPreset = Backgrounds[index].key;
     if (![self syncNativeDesktopBackground:NO explicitChange:YES])
         [self showWallpaperError:@"系统壁纸背景暂时未能同步，请稍后重新选择背景。"];
     if (!self.testPreviewPath) {
@@ -146,7 +146,7 @@
     }
     for (NSButton *button in self.backgroundButtons) {
         button.state = button == sender ? NSControlStateValueOn : NSControlStateValueOff;
-        NSString *label = BackgroundLabels[button.tag];
+        NSString *label = Backgrounds[button.tag].label;
         button.title = button == sender ? [label stringByAppendingString:@" ✓"] : label;
     }
     [self syncRendererStartupScripts];
@@ -171,8 +171,9 @@
             [choices addArrangedSubview:row];
             [row.widthAnchor constraintEqualToAnchor:choices.widthAnchor].active = YES;
         }
-        NSString *key = @(BackgroundKeys[index]);
-        NSUInteger rgb = BackgroundColors[index];
+        PebbleBackground background = Backgrounds[index];
+        NSString *key = background.key;
+        uint32_t rgb = background.rgb;
         NSColor *color = [NSColor colorWithSRGBRed:((rgb >> 16) & 255) / 255.0
                                             green:((rgb >> 8) & 255) / 255.0
                                              blue:(rgb & 255) / 255.0 alpha:1];
@@ -191,11 +192,11 @@
             }
             return YES;
         }];
-        NSButton *choice = [NSButton buttonWithTitle:BackgroundLabels[index] image:thumbnail
+        NSButton *choice = [NSButton buttonWithTitle:background.label image:thumbnail
                                             target:self action:@selector(selectBackground:)];
         [choice setButtonType:NSButtonTypePushOnPushOff];
         choice.bordered = NO;
-        choice.accessibilityLabel = BackgroundLabels[index];
+        choice.accessibilityLabel = background.label;
         choice.imagePosition = NSImageAbove;
         choice.imageScaling = NSImageScaleNone;
         choice.tag = index;

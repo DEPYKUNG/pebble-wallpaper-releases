@@ -22,14 +22,13 @@ python3 -m venv .venv
 
 前者验证设置窗口打开时推迟安装，关闭后继续；后者验证直接安装。测试以磁盘 Build 变更和新应用进程启动作为通过条件。运行期间会短暂显示测试壁纸/设置窗口。
 
-菜单栏图标绘制：`work/PebbleMenuIcon.m` 的 `PebbleMenuBarIcon()`；渲染恢复：`work/PebbleAppRendering.m` 的 `recoverRenderer:error:`；更新生命周期：`work/PebbleAppUpdates.m` 的 `installPendingUpdateIfIdle` 及 Sparkle delegate。
+菜单栏图标由 `work/PebbleMenuIcon.m` 中的 `PebbleMenuBarIcon()` 绘制。渲染恢复由 `work/PebbleAppRendering.m` 的 `recoverRenderer:error:` 处理。生产版后台发现更新后，通过桌宠气泡或弹窗征求用户同意。更新就绪后会等设置窗口关闭且桌宠空闲再安装，避免重启打断交互。
 
 
-P1 回归检查（原生数据与壁纸策略测试不修改系统桌面）：
+独立回归套件不会修改系统壁纸，可在运行完整 AppKit 构建自检前运行：
 
 ```sh
-python3 work/test_state.py
-python3 work/test_wallpaper_policy.py
+python3 work/run_checks.py
 ```
 
 石头记录格式为 `schemaVersion: 1`，兼容无版本的旧记录，新增 yaw/pitch 姿态。首次迁移或过滤坏数据前，在本地偏好 `PebbleDataBackupBeforeSchema1` 保留原始收藏和历史。收藏读取当前渲染快照，并按形状、材质、颜色和脸孔去重。
@@ -49,14 +48,14 @@ python3 work/test_wallpaper_policy.py
 运行 `python3 work/test_changelog.py` 验证版本排序、三条上限、当前版本匹配及异常记录拒绝。布局可用 `--shoot <输出路径> 4 --preview-frosted --preview-light` 或 `--preview-dark` 检查；`--preview-settings --preview-about` 可直接打开关于页实屏预览。应用本身再次限制展示三条，长摘要随窗口宽度换行。
 
 
-应用入口与生命周期保留在 `work/Pebble.m`。`PebbleAppMenu.m` 管理菜单与选项，`PebbleAppRendering.m` 管理 WebKit/显示器/暂停，`PebbleAppWallpaper.m` 管理收藏、导出与系统壁纸，`PebbleAppSettings.m` 管理设置布局，`PebbleAppPass.m` 管理石头证，`PebbleAppUpdates.m` 管理更新，`PebbleAppVerification.m` 管理现有回归检查。共享属性与类型化方法契约集中在内部头 `PebbleAppInternal.h`；这些 category 共用一个应用实例，未改变状态所有权。后续新增功能应放在所属模块，不继续堆进入口文件。
+应用入口与生命周期在 `work/Pebble.m`。功能按 `work/PebbleApp*.m` 分类，共享属性与方法契约在 `work/PebbleAppInternal.h`，各 category 共用同一个应用实例。小宇宙检测与累计在 `work/PebbleAppCosmos.m`，石头证页面在 `work/PebbleAppPass.m`。新增行为放在所属模块。
 
 
 P2 渲染构建：`work/renderer_build.py` 负责离线组装；自有 JavaScript、样式和页面片段位于 `work/renderer/bridge.js`、`wallpaper.css`、`body.html`，颜色表位于 `colors.json`。`patches.json` 是按名称标识的上游适配补丁，每个锚点必须且只能出现一次；`upstream.json` 固定 `original.js` / `original.html` 的 SHA256，并声明原生调用所需的 JS API。任何文件指纹、补丁、材质字典或 API 不匹配都会拒绝构建，不会继续打包不完整的渲染页面。
 
 更新上游时，应先保留并检查差异，逐条适配命名补丁，核查材质字典和 `bridge.js` 使用的上游接口（如 `Mg`）；审查完成后再更新指纹。不能只刷新 SHA256 绕过校验。运行 `python3 work/test_renderer_build.py`、既有状态/壁纸策略/日志测试和完整 `package.py --app-only` 回归后才能发布。当前仍使用固定版本的上游压缩代码，适配层将这个依赖集中在一个有明确校验的边界内，不承诺任意上游版本可直接替换。
 
-本次重构前后生成的 `wallpaper.html`、`PebbleTextures.h`、`PebbleColors.h` 已逐字节比对一致。兼容性测试另覆盖上游漂移、锚点缺失/重复、重复补丁名、材质字典部分匹配、原生 API 丢失、不安全脚本及模板缺失。
+兼容性测试覆盖上游漂移、锚点缺失或重复、补丁重名、材质字典部分匹配、原生 API 丢失、不安全脚本和模板缺失。
 
 
 石头桌宠：入口为「状态栏 → 桌宠」或「设置 → 桌宠」，默认关闭。`work/PebblePet.m` 管理透明、不激活应用的浮动面板、基于 alpha 的鼠标穿透、点击反馈、拖拽、右键菜单和待机动作；`PebblePetPhysics.m` 管理受限速度、重力、碰撞和位置恢复；`PebbleAppPet.m` 负责设置、菜单、当前屏幕石头同步与原生回归。透明的 640px 图在正面附近的多个方位中选择轮廓较完整且不藏到背面的视角，不改变石头本身的长宽比例；天生细长的石头仍会保留形状。图像来自 `renderer/bridge.js` 的 `renderPebblePet`。着色器和颜料图集留在壁纸页里，直到桌宠关闭或页面重载，避免每换一颗都重新编译；`pebbleReleasePet` 会释放它们。桌宠自身不持有 WebView。渲染不会修改壁纸石头或历史。
@@ -66,17 +65,32 @@ P2 渲染构建：`work/renderer_build.py` 负责离线组装；自有 JavaScrip
 运行 `python3 work/test_pet.py` 验证重力、碰撞、最终停稳、异常坐标、位置恢复与一万组随机边界。运行 `python3 work/test_alpha_mask.py` 验证桌宠透明蒙版的字节布局、0.08/0.5 阈值和带填充的行距，并打印 640 与 1024 扫描耗时。完整 `package.py --app-only` 另验证透明 PNG、有脸/无脸差异、石头状态不变、非激活窗口、透明区域命中、实际指针样本处理链路（位移、松手和锁屏中断）、暂停隐藏、大小/安静设置和销毁。`--preview-pet` 是仅本地验收用参数：跳过更新检查及系统壁纸写入，渲染完成后隐藏预览壁纸，只显示桌宠。建议用独立 bundle identifier 的预览副本，不修改正式应用偏好；正式应用不开启此参数。
 
 
-本轮实屏验收覆盖右键菜单、大小切换、安静模式、收回、设置定位、开启/关闭/重新开启。当前自动控制工具对无边框面板的 `drag` 返回不支持，未宣称实鼠拖拽通过；拖拽由生产代码的同一指针采样入口完成原生位移、释放及中断回归，物理手感留作人工验收。未进行实体副屏拔插和 macOS 13/Intel 实机验收，已验证负坐标边界与位置恢复、双架构构建和既有兼容路径。
+桌宠的原生自检会沿生产指针采样入口验证位移、释放和中断。实际拖拽手感、实体副屏拔插、macOS 13 和 Intel 机型仍需在相应环境验收。双架构构建只验证两个目标架构都能生成。
 
 
 ## 桌宠互动扩展（1.21）
 
-设置分区为通用、桌宠、收藏、石头证、关于，统一使用 `PebbleSettingsPane` 常量路由；桌宠控件不再放在通用页。截图分区序号为 0/1/2/3/4，`--preview-settings --preview-pet-settings` 直达布局预览；独立 bundle 副本用 `--preview-pet --preview-pet-settings` 同时开启可交互桌宠和对应设置。
+截图的分区参数见 `PebbleSettingsPane`。`--preview-settings --preview-pet-settings` 直达桌宠设置；独立 bundle 副本可以用 `--preview-pet --preview-pet-settings` 同时开启可交互桌宠和对应设置。
 
 横向释放速度至少 280pt/s，且竖向速度不超过横向一半（最低容差180）时进入打水漂。在松手位置建立虚拟水面，随弹跳逐次衰减速度与高度，到达上限、速度不足或屏幕边缘后落定；支持3/5/7次上限。状态机在 `PebblePetPhysics.m`，`PebblePet.m` 将同一真实指针入口接入状态机，碰水时由 `PebblePetEffects.m` 绘制淡涟漪。右键/状态栏/设置提供“打个水漂”入口。系统减少动态效果开启时停止打水漂，并通过气泡解释。锁屏、拖拽中断、收回、改尺寸及屏幕变化会清理动作与效果。
 
-气泡默认可用，偶尔闲聊默认关闭。点击和手动“说句话”会展示文本，打水漂落定后报告实际次数。气泡和涟漪面板都不激活应用且鼠标穿透；气泡自动换行、避开屏幕边缘、按时消失。`showMessage:priority:duration:` 是未来提醒生产者的展示接口，Reminder 优先级不会被 Ambient/Interaction 的新消息覆盖；本轮没有 Todo 数据、排程或任务管理入口。Todo 提醒属于后续 roadmap，后续需独立实现本地持久化、到期恢复和完成操作。
+气泡和涟漪面板不会激活应用。气泡默认鼠标穿透，只有鼠标位于单集、更新或专注按钮的命中区内时才接收点击。单集入口仅接受小宇宙 HTTPS 单集地址。高优先级气泡会保留到过期，避免被闲聊或普通交互提前替换。
 
 回归新增：横甩判定、3/5/7次弧线、边缘结束、衰减和最终落定、气泡边界；原生应用验证指针触发水漂、偏好恢复、气泡优先级/关闭/到期、涟漪上限/清理及 Tab 路由。通过测试配置固定石头证编号，布局验证不签发真实编号或写入测试窗口位置。
 
-桌宠金句可用 `python3 work/import_pet_quotes.py --base BASE --table TABLE --view VIEW --field FIELD` 从飞书指定视图导入。命令需要已登录的 lark-cli 用户身份，按页读取指定列，清理空白并去重。生成的 `work/pet-quotes.local.json` 由 Git 忽略，仅供本机 `package.py --app-only` 预览构建。更新句库时重新导入并构建。确认可公开分发后，把本地导入结果复制为 work/pet-quotes.json 并提交，正式安装包会使用该文件。
+桌宠金句可用 `python3 work/import_pet_quotes.py --base BASE --table TABLE --view VIEW --field FIELD` 从飞书指定视图导入。命令需要已登录的 lark-cli 用户身份，按页读取指定列，清理空白并去重。默认构建只包含 `work/pet-quotes.json` 中已审核的公开内容。
+
+`work/pet-quotes.local.json` 由 Git 忽略。用 `.venv/bin/python work/package.py --app-only --preview-local-quotes` 生成独立标识的「Pebble Wallpaper Quote Preview.app」。预览没有 Sparkle 配置，使用 `--preview-pet` 启动可避免修改系统壁纸。正式签名前和生成 ZIP 后都会核对公开句库，请在待发布版本对应的源码检出上签名。
+
+## 小宇宙本机计时
+
+「漂浮」累计小宇宙运行期间的前后台时间，包括暂停。「漫游」在 macOS 14.2 或更新版本使用小宇宙进程的 CoreAudio 输出状态，系统睡眠不计入。统计只保存在本机。正常退出、系统睡眠或小宇宙退出时会立即保存，异常退出可能丢失尚未保存的一分钟内增量。
+
+`python3 work/test_cosmos_clock.py` 验证累计、PID 过滤、睡眠唤醒和过期回调。实机验收应分别播放、切后台、暂停、在小宇宙保持暂停时启动其他播放器，再执行系统睡眠和唤醒。石头证显示按分钟或百分之一小时更新，核对短间隔时应读取累计秒数。
+
+## 正式发布
+
+1. 递增 `work/update-release.json` 的版本和 Build，在 `work/changelog.json` 增加同一条记录。运行独立回归、完整构建和 Sparkle 回环。回环覆盖拒绝时不请求 ZIP、批准后恢复自动下载偏好、设置打开时延迟安装和安装后重新启动。
+2. 从合并后的提交运行 `package.py` 生成 DMG。将同一构建的 App 交给签名机运行 `python3 work/release_update.py "<App 路径>" "<签名目录>"`。
+3. 运行 `python3 work/verify_release.py preflight --signed-dir "<签名目录>" --dmg "<DMG 路径>"`。通过后将 DMG、ZIP、appcast.xml 上传到同一草稿，核对资产再发布为 Latest。
+4. 运行 `python3 work/verify_release.py published`。它会校验 Latest 和无需登录即可下载的三个产物，并用公开密钥核验更新签名。GitHub CLI 用于读取 Release 元数据。
