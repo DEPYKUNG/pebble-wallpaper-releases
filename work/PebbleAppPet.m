@@ -570,6 +570,18 @@ static NSString *const PetEnabledKey=@"DesktopPetEnabled";
         if (![effects showUpdateWithAction:^{ updateClicks++; }] ||
             ![effects.message isEqualToString:@"更新到最新版"]) exit(20);
         NSButton *updateBubble = [effects.bubblePanel.contentView valueForKey:@"episodeButton"];
+        NSRect updateScreen = NSScreen.mainScreen.visibleFrame;
+        NSView *updateView = effects.bubblePanel.contentView;
+        for (NSNumber *below in @[@NO, @YES]) {
+            CGFloat anchorY = below.boolValue ? NSMaxY(updateScreen)-140 : NSMinY(updateScreen)+100;
+            NSRect updateAnchor = NSMakeRect(NSMidX(updateScreen)-80, anchorY, 160, 140);
+            [effects updateAtTime:CACurrentMediaTime() anchor:updateAnchor visible:updateScreen];
+            NSRect title = [updateBubble.cell titleRectForBounds:updateBubble.bounds];
+            title = [updateView convertRect:title fromView:updateBubble];
+            CGFloat bodyCenterY = NSMidY(updateView.bounds) + (below.boolValue ? -3 : 3);
+            if (fabs(NSMidX(title)-NSMidX(updateView.bounds)) > 1 ||
+                fabs(NSMidY(title)-bodyCenterY) > 1) exit(20);
+        }
         [updateBubble performClick:nil];
         [updateBubble performClick:nil];
         if (updateClicks != 1) exit(20);
