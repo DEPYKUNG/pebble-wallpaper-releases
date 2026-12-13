@@ -58,7 +58,11 @@ static const CGFloat EpisodeColumnGap = 8;
 - (void)layoutBubbleBody {
     NSRect body = [self bubbleBodyRect];
     self.glassBacking.frame = body;
-    if (!self.episodeButton.hidden && !self.episodeURL) self.episodeButton.frame = body;
+    if (!self.episodeButton.hidden && !self.episodeURL) {
+        self.episodeButton.frame = body;
+        CGFloat height = self.label.intrinsicContentSize.height;
+        self.label.frame = NSMakeRect(NSMinX(body), NSMidY(body) - height / 2, NSWidth(body), height);
+    }
 }
 - (void)drawRect:(NSRect)dirty {
     if (self.glassBacking) return;
@@ -222,9 +226,7 @@ static const CGFloat EpisodeColumnGap = 8;
     if (![self showMessage:@"更新到最新版" priority:PebblePetMessageReminder duration:30]) return NO;
     PebblePetBubbleView *view = (PebblePetBubbleView *)self.bubblePanel.contentView;
     view.updateAction = action;
-    view.label.hidden = YES;
-    view.episodeButton.title = self.message;
-    view.episodeButton.font = view.label.font;
+    view.episodeButton.title = @"";
     view.episodeButton.accessibilityLabel = self.message;
     view.episodeButton.toolTip = self.message;
     view.episodeButton.hidden = NO;
@@ -283,8 +285,8 @@ static const CGFloat EpisodeColumnGap = 8;
         if(!placed){
             [self.bubblePanel setFrame:frame display:NO];
             view.tailAbove=tailAbove;
-            [view layoutBubbleBody];
             NSRect label=view.label.frame;label.origin.y=view.tailAbove?14:22;view.label.frame=label;view.needsDisplay=YES;
+            [view layoutBubbleBody];
             if (view.restartFocus) {
                 CGFloat base = label.origin.y;
                 label.origin.y += 32;

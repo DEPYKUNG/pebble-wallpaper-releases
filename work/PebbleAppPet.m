@@ -572,12 +572,14 @@ static NSString *const PetEnabledKey=@"DesktopPetEnabled";
         NSButton *updateBubble = [effects.bubblePanel.contentView valueForKey:@"episodeButton"];
         NSRect updateScreen = NSScreen.mainScreen.visibleFrame;
         NSView *updateView = effects.bubblePanel.contentView;
+        NSTextField *updateLabel = [updateView valueForKey:@"label"];
+        if (updateLabel.hidden || updateLabel.alignment != NSTextAlignmentCenter ||
+            ![updateLabel.stringValue isEqualToString:effects.message]) exit(20);
         for (NSNumber *below in @[@NO, @YES]) {
             CGFloat anchorY = below.boolValue ? NSMaxY(updateScreen)-140 : NSMinY(updateScreen)+100;
             NSRect updateAnchor = NSMakeRect(NSMidX(updateScreen)-80, anchorY, 160, 140);
             [effects updateAtTime:CACurrentMediaTime() anchor:updateAnchor visible:updateScreen];
-            NSRect title = [updateBubble.cell titleRectForBounds:updateBubble.bounds];
-            title = [updateView convertRect:title fromView:updateBubble];
+            NSRect title = updateLabel.frame;
             CGFloat bodyCenterY = NSMidY(updateView.bounds) + (below.boolValue ? -3 : 3);
             if (fabs(NSMidX(title)-NSMidX(updateView.bounds)) > 1 ||
                 fabs(NSMidY(title)-bodyCenterY) > 1) exit(20);
