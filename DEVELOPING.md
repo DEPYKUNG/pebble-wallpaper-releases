@@ -96,3 +96,5 @@ P2 渲染构建：`work/renderer_build.py` 负责离线组装；自有 JavaScrip
 2. 从合并后的提交运行 `package.py` 生成 DMG。将同一构建的 App 交给签名机运行 `python3 work/release_update.py "<App 路径>" "<签名目录>"`。
 3. 运行 `python3 work/verify_release.py preflight --signed-dir "<签名目录>" --dmg "<DMG 路径>"`。预检会核验更新签名，并只读挂载 DMG，确认其中的 App 文件和符号链接与签名 ZIP 一致。通过后将三份产物上传到同一草稿，核对资产再发布为 Latest。
 4. 运行 `python3 work/verify_release.py published`。它会核验 Latest、公开下载的三个产物、更新签名和两个包内的 App。GitHub CLI 用于读取 Release 元数据。
+
+轮廓缓存按页面共享，不能跨 WebGL 上下文共享纹理。安装 Node.js 18+ 后运行 `python3 work/test_profiles.py`，对比六种石形的轮廓字节、上传次数和淘汰后重建结果。没有 Node 时独立测试跳过，应用构建无需 Node。

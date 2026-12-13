@@ -1,5 +1,20 @@
 [
   {
+    "name": "page-profile-cache",
+    "before": "const M=new Map;let h=\"\";function p(x)",
+    "after": "let h=\"\";function p(x)"
+  },
+  {
+    "name": "reuse-profile-bytes",
+    "before": "M.has(Q)||(M.set(Q,Ug(x)),M.size>36&&M.delete(M.keys().next().value)),y.texImage2D(y.TEXTURE_2D,0,y.RGBA,1024,32,0,y.RGBA,y.UNSIGNED_BYTE,M.get(Q))",
+    "after": "y.texImage2D(y.TEXTURE_2D,0,y.RGBA,1024,32,0,y.RGBA,y.UNSIGNED_BYTE,pebbleProfileBytes(Q,x))"
+  },
+  {
+    "name": "keep-profiles-on-context-disposal",
+    "before": "y.deleteProgram(R),M.clear()",
+    "after": "y.deleteProgram(R)"
+  },
+  {
     "name": "pause-policy",
     "before": "!document.hidden",
     "after": "!window.pebblePaused&&!window.pebbleSmartPaused&&!window.pebbleStaticPaused&&!(window.pebbleConfig||{}).staticPass&&!document.hidden"

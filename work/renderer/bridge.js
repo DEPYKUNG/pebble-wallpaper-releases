@@ -1,6 +1,18 @@
 
 window.pebbleConfig = window.pebbleConfig || {};
 
+// Share immutable CPU contours across wallpaper, pet and export in this page.
+// Keep GL resources and the last uploaded key local to each renderer.
+function pebbleProfileBytes(key, stone) {
+    const cache = pebbleProfileBytes.cache ??= new Map();
+    const bytes = cache.get(key) ?? Ug(stone);
+    cache.delete(key);
+    cache.set(key, bytes);
+    // Eight 1024 × 32 RGBA profiles occupy 1 MiB in total.
+    if (cache.size > 8) cache.delete(cache.keys().next().value);
+    return bytes;
+}
+
 function pebblePitch(pitch) {
     const degrees = window.pebbleConfig.tiltDegrees ?? 0;
     return pitch + degrees * Math.PI / 180;
