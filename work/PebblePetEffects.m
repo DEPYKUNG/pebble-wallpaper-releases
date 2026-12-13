@@ -28,7 +28,7 @@ static const CGFloat EpisodeColumnGap = 8;
 - (void)openEpisode:(id)sender;
 @property BOOL tailAbove;
 @property NSView *glassBacking;
-- (void)updateGlassFrame;
+- (void)layoutBubbleBody;
 @end
 @implementation PebblePetBubbleView
 - (void)openEpisode:(id)sender {
@@ -49,15 +49,20 @@ static const CGFloat EpisodeColumnGap = 8;
     if (action) action();
 }
 - (BOOL)isOpaque{return NO;}
-- (void)updateGlassFrame {
+- (NSRect)bubbleBodyRect {
     NSRect box=NSInsetRect(self.bounds,6,6);
     if (!self.tailAbove) box.origin.y+=6;
     box.size.height-=6;
-    self.glassBacking.frame=box;
+    return box;
+}
+- (void)layoutBubbleBody {
+    NSRect body = [self bubbleBodyRect];
+    self.glassBacking.frame = body;
+    if (!self.episodeButton.hidden && !self.episodeURL) self.episodeButton.frame = body;
 }
 - (void)drawRect:(NSRect)dirty {
     if (self.glassBacking) return;
-    NSRect box=NSInsetRect(self.bounds,6,6);if(!self.tailAbove)box.origin.y+=6;box.size.height-=6;
+    NSRect box = [self bubbleBodyRect];
     NSBezierPath *path=[NSBezierPath bezierPathWithRoundedRect:box xRadius:13 yRadius:13];
     NSBezierPath *tail=[NSBezierPath bezierPath];
     CGFloat base=self.tailAbove?NSMaxY(box)-1:NSMinY(box)+1;
@@ -204,7 +209,7 @@ static const CGFloat EpisodeColumnGap = 8;
     }
     [self.bubblePanel setContentSize:NSMakeSize(panelWidth,height+34)];
     view.label.frame=NSMakeRect(BubbleInset,22,bodyWidth,height);view.label.maximumNumberOfLines=4;
-    [view updateGlassFrame];
+    [view layoutBubbleBody];
     view.label.stringValue=text;
     if (validLink) view.linkedText.frame = view.label.frame;
     self.bubblePanel.contentView.accessibilityLabel=text;
@@ -224,6 +229,7 @@ static const CGFloat EpisodeColumnGap = 8;
     view.episodeButton.toolTip = self.message;
     view.episodeButton.hidden = NO;
     [self.bubblePanel setContentSize:NSMakeSize(160,self.bubblePanel.frame.size.height)];
+    [view layoutBubbleBody];
     return YES;
 }
 
@@ -277,7 +283,7 @@ static const CGFloat EpisodeColumnGap = 8;
         if(!placed){
             [self.bubblePanel setFrame:frame display:NO];
             view.tailAbove=tailAbove;
-            [view updateGlassFrame];
+            [view layoutBubbleBody];
             NSRect label=view.label.frame;label.origin.y=view.tailAbove?14:22;view.label.frame=label;view.needsDisplay=YES;
             if (view.restartFocus) {
                 CGFloat base = label.origin.y;
@@ -290,7 +296,6 @@ static const CGFloat EpisodeColumnGap = 8;
                 view.linkedText.frame = view.label.frame;
                 view.episodeButton.frame = NSMakeRect(NSMaxX(view.label.frame)+EpisodeColumnGap, NSMaxY(view.label.frame)-17, EpisodeColumnWidth, 19);
             }
-            if (view.updateAction) view.episodeButton.frame = NSInsetRect(view.bounds,6,9);
         }
         if (view.restartFocus) {
             NSPoint mouse = [self.bubblePanel convertPointFromScreen:NSEvent.mouseLocation];
