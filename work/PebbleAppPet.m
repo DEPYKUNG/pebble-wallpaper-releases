@@ -3,6 +3,12 @@
 static NSString *const PetFilingFolderKey = @"PetFilingFolder";
 static NSString *const PetEnabledKey=@"DesktopPetEnabled";
 
+@interface PebblePetController (PetSceneChecks)
+- (NSRect)podcastShortcutFrame;
+- (CGFloat)headbandOffset;
+- (BOOL)containsPodcastShortcut:(NSPoint)point;
+@end
+
 @implementation PebbleApp (Pet)
 - (void)configurePetMenu:(NSMenu *)menu {
     NSMenuItem *entry=[menu addItemWithTitle:@"桌宠" action:nil keyEquivalent:@""];
@@ -527,6 +533,7 @@ static NSString *const PetEnabledKey=@"DesktopPetEnabled";
         NSArray *outingTitles=@[@"露营",@"野炊",@"戴耳机"];
         NSArray *outingValues=@[@"露营中",@"野炊中",@"戴着耳机"];
         NSArray *outingFiles=@[@"pet-camp-preview.png",@"pet-cook-preview.png",@"pet-headphones-preview.png"];
+        NSBitmapImageRep *litCamp=nil;
         for(NSUInteger i=0;i<outingTitles.count;i++){
             NSMenuItem *item=[activities itemWithTitle:outingTitles[i]];
             if(!item || ![NSApp sendAction:item.action to:item.target from:item] ||
@@ -534,12 +541,36 @@ static NSString *const PetEnabledKey=@"DesktopPetEnabled";
             if (i == 0) {
                 SEL toggle = NSSelectorFromString(@"toggleCampLamp");
                 [NSApp sendAction:toggle to:pet from:nil];
+                litCamp=[podcastView bitmapImageRepForCachingDisplayInRect:podcastView.bounds];
+                [podcastView cacheDisplayInRect:podcastView.bounds toBitmapImageRep:litCamp];
+                NSString *litPath=[[self.testPreviewPath stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"pet-camp-lit-preview.png"];
+                if(![[litCamp representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:litPath atomically:YES])exit(21);
                 if (![[pet valueForKey:@"campLampOn"] boolValue] || ![earnedBadges containsObject:@"camp"]) exit(21);
                 [NSApp sendAction:toggle to:pet from:nil];
                 if ([[pet valueForKey:@"campLampOn"] boolValue]) exit(21);
             }
             NSBitmapImageRep *preview=[podcastView bitmapImageRepForCachingDisplayInRect:podcastView.bounds];
             [podcastView cacheDisplayInRect:podcastView.bounds toBitmapImageRep:preview];
+            if (i==0) {
+                // Exclude the tent itself. Light must affect opaque stone without filling transparent pixels.
+                NSUInteger changed=0;
+                NSInteger endX=preview.pixelsWide*(NSWidth(podcastView.bounds)-76)/NSWidth(podcastView.bounds);
+                for (NSInteger y=0;y<preview.pixelsHigh;y+=4) for (NSInteger x=0;x<endX;x+=4) {
+                    NSColor *off=[preview colorAtX:x y:y], *on=[litCamp colorAtX:x y:y];
+                    if (fabs(off.alphaComponent-on.alphaComponent)>.01) exit(21);
+                    if (off.alphaComponent>.99 && (fabs(on.redComponent-off.redComponent)+fabs(on.blueComponent-off.blueComponent)>.006)) changed++;
+                }
+                if (!changed) { NSLog(@"Missing lamp reflection on stone"); exit(21); }
+            } else if (i==2) {
+                NSRect frame=pet.podcastShortcutFrame;
+                CGFloat scale=NSWidth(frame)/56;
+                NSPoint crown=NSMakePoint(NSMidX(frame)+pet.headbandOffset*scale,NSMaxY(frame)-4*scale);
+                NSPoint cup=NSMakePoint(NSMinX(frame)+7*scale,NSMinY(frame)+17*scale);
+                NSPoint center=NSMakePoint(NSMidX(frame),cup.y);
+                if (![pet containsPodcastShortcut:[pet.panel convertPointToScreen:crown]] ||
+                    ![pet containsPodcastShortcut:[pet.panel convertPointToScreen:cup]] ||
+                    [pet containsPodcastShortcut:[pet.panel convertPointToScreen:center]]) exit(21);
+            }
             NSString *path=[[self.testPreviewPath stringByDeletingLastPathComponent] stringByAppendingPathComponent:outingFiles[i]];
             if(![[preview representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES])exit(21);
         }
