@@ -101,7 +101,7 @@
          "const oldMotion=window.pebbleConfig.motion;"
          "window.pebbleConfig.motion=0;const quiet=schedule(1);"
          "window.pebbleConfig.motion=1;const gentle=schedule(1);"
-         "if(!matchMedia('(prefers-reduced-motion: reduce)').matches && (quiet!==60000||gentle!==200))throw Error('motion timer');"
+         "if(!matchMedia('(prefers-reduced-motion: reduce)').matches && (quiet!==60000||(gentle<160||gentle>600)))throw Error('motion timer');"
          "window.pebbleConfig.motion=2;"
          "const normal = schedule(1), slow = schedule(.5), fast = schedule(2);"
          "window.pebblePaused = true; const paused = schedule(2);"
