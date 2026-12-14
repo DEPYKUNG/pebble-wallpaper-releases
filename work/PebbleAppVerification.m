@@ -148,8 +148,18 @@ static double LinearBackgroundChannel(uint32_t byte) {
     }
     if (PebbleBackgroundIndex(@"paper") == NSNotFound || PebbleBackgroundIndex(@"unknown") != NSNotFound) exit(8);
     [web callAsyncJavaScript:
-        @"const frame = () => { window.pebbleRedraw(); return document.querySelector('canvas').toDataURL(); };"
-         "return {preset: document.documentElement.dataset.pebbleBackground, frame: frame()};"
+        @"window.pebbleRedraw();const canvas=document.querySelector('canvas');"
+         "const gl=canvas.getContext('webgl');"
+         "const pixels=()=>{const p=new Uint8Array(canvas.width*canvas.height*4);"
+         "gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,p);return p;};"
+         "const first=pixels(), snapshot=JSON.stringify(window.pebbleSnapshot());"
+         "const preset=document.documentElement.dataset.pebbleBackground;"
+         "window.verifySurface=()=>{window.pebbleRedraw();const next=pixels();let changed=0;"
+         "if(next.length!==first.length||snapshot!==JSON.stringify(window.pebbleSnapshot()))return false;"
+         "for(let i=0;i<first.length;i+=4){if(first[i+3]!==next[i+3])return false;"
+         "if(first[i+3]>240&&(first[i]!==next[i]||first[i+1]!==next[i+1]||first[i+2]!==next[i+2]))changed++;}"
+         "return preset===document.documentElement.dataset.pebbleBackground?changed===0:changed>0;};"
+         "return {preset,frame:snapshot};"
         arguments:@{} inFrame:nil inContentWorld:WKContentWorld.pageWorld
         completionHandler:^(NSDictionary *before, NSError *error) {
             if (error || ![before[@"preset"] isEqual:original]) exit(8);
@@ -160,9 +170,12 @@ static double LinearBackgroundChannel(uint32_t byte) {
                         break;
                     }
                 }
-                NSLog(@"All %lu unique backgrounds are ordered light to dark and apply without replacing the stone.",
-                      (unsigned long)BackgroundCount);
-                next();
+                [web evaluateJavaScript:@"(()=>{const ok=window.verifySurface();delete window.verifySurface;return ok;})()"
+                    completionHandler:^(NSNumber *ok,NSError *restoreError){
+                        if (restoreError || !ok.boolValue) exit(8);
+                        NSLog(@"All %lu backgrounds relight the same silhouette and restore its original pixels.",(unsigned long)BackgroundCount);
+                        next();
+                    }];
             }];
         }];
 }
@@ -174,7 +187,7 @@ static double LinearBackgroundChannel(uint32_t byte) {
         return;
     }
     [self.backgroundButtons[index] performClick:nil];
-    NSString *read = @"window.pebbleRedraw(); ({frame: document.querySelector('canvas').toDataURL(),"
+    NSString *read = @"({surface:window.verifySurface(),frame:JSON.stringify(window.pebbleSnapshot()),"
                      "preset: document.documentElement.dataset.pebbleBackground,"
                      "color: getComputedStyle(document.body).backgroundColor,"
                      "texture: getComputedStyle(document.body).backgroundImage !== 'none'})";
@@ -186,7 +199,7 @@ static double LinearBackgroundChannel(uint32_t byte) {
         NSString *asset = [@"background-" stringByAppendingString:background.key];
         BOOL expectedTexture = [NSBundle.mainBundle URLForResource:asset withExtension:@"jpg"] != nil;
         if (error || [result[@"texture"] boolValue] != expectedTexture || ![result[@"preset"] isEqual:background.key] ||
-            ![result[@"color"] isEqual:color] || ![result[@"frame"] isEqual:frame]) exit(8);
+            ![result[@"color"] isEqual:color] || ![result[@"surface"] boolValue] || ![result[@"frame"] isEqual:frame]) { NSLog(@"Surface check failed: %@ %@",result,error); exit(8); }
         [self verifyBackgroundAtIndex:index + 1 initialFrame:frame web:web then:next];
     }];
 }

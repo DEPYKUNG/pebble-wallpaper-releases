@@ -209,10 +209,13 @@
     NSString *script = [NSString stringWithFormat:
         @"document.documentElement.dataset.pebbleBackground = '%@';"
          "document.documentElement.style.setProperty('--wallpaper-background', '#%06lX');"
+         "window.pebblePaperLight=new Float32Array([%lu/255,%lu/255,%lu/255]);"
          "window.pebbleBackdrop=null;"
          "if('%@'){window.pebbleBackdrop=new Image();window.pebbleBackdrop.src='%@';}"
          "document.documentElement.style.setProperty('--wallpaper-texture',window.pebbleBackdrop?'url('+window.pebbleBackdrop.src+')':'none');",
-        background.key, (unsigned long)background.rgb, data ? @"1" : @"", image];
+        background.key, (unsigned long)background.rgb,
+        (unsigned long)(background.rgb>>16), (unsigned long)((background.rgb>>8)&255),
+        (unsigned long)(background.rgb&255), data ? @"1" : @"", image];
     scripts[background.key] = script;
     return script;
 }
