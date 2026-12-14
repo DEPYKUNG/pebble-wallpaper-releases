@@ -75,6 +75,15 @@ class RendererBuildTests(unittest.TestCase):
         body.write_text(body.read_text().replace('@@SCRIPT@@', ''))
         self.rejected_without_output('html-script')
 
+    def test_material_is_applied_once_before_face_paint(self):
+        self.build()
+        html = (self.out / 'wallpaper.html').read_text()
+        material = (self.work / 'renderer/material.glsl').read_text()
+        self.assertEqual(html.count(material), 1)
+        self.assertLess(html.index(material), html.index('pigment=paintedMark('))
+        self.assertIn('uniform vec3 paperLight;', html)
+        self.assertIn('uniform3fv(W.paperLight,', html)
+
     def test_deterministic_offline_bundle(self):
         self.build()
         first = {p.name: p.read_bytes() for p in self.out.iterdir()}

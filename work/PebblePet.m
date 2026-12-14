@@ -186,7 +186,8 @@ typedef NS_ENUM(NSInteger, PebblePetActivity) {
 @property BOOL carryingTrash;
 @property NSUInteger finishedSkips;
 @property CGFloat skipDistance;
-@property NSTimeInterval nextSpeech;
+@property NSTimeInterval nextSpeech, lastSplash;
+@property CGFloat wetness;
 @property (copy) NSDate *focusDeadline;
 @property NSTimeInterval focusDrawnAt;
 @property BOOL takingFocusBreak;
@@ -230,6 +231,8 @@ typedef NS_ENUM(NSInteger, PebblePetActivity) {
 @property (weak) PebblePetController *owner;
 @property BOOL shortcutPressed;
 @end
+static void PetRadialLight(NSPoint center, CGFloat rx, CGFloat ry, NSColor *color);
+
 // Light direction and fine matte grain match the rendered stone.
 static NSImage *PebblePodcastMicrophone(void) {
     static NSImage *image;
@@ -241,8 +244,7 @@ static NSImage *PebblePodcastMicrophone(void) {
         void (^shade)(NSBezierPath *,CGFloat,CGFloat,CGFloat)=^(NSBezierPath *path,CGFloat start,CGFloat end,CGFloat angle){
             [[[NSGradient alloc] initWithStartingColor:silver(start) endingColor:silver(end)] drawInBezierPath:path angle:angle];
         };
-        [[NSColor colorWithWhite:.17 alpha:.19] setFill];
-        [[NSBezierPath bezierPathWithOvalInRect:NSMakeRect(3,1,32,7)] fill];
+        PetRadialLight(NSMakePoint(20,4),18,4,[NSColor colorWithWhite:.04 alpha:.38]);
         shade([NSBezierPath bezierPathWithOvalInRect:NSMakeRect(4,3,29,9)],.42,.79,90);
         shade([NSBezierPath bezierPathWithOvalInRect:NSMakeRect(4,5,29,8)],.61,.89,90);
         shade([NSBezierPath bezierPathWithRoundedRect:NSMakeRect(16,8,5,21) xRadius:2 yRadius:2],.87,.41,0);
@@ -478,6 +480,7 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     [position scaleBy:NSWidth(frame)/28];
     [position concat];
 
+    PetRadialLight(NSMakePoint(15,2.5),17,3,[NSColor colorWithWhite:.05 alpha:.32]);
     NSBezierPath *glass = [NSBezierPath bezierPath];
     [glass moveToPoint:NSMakePoint(4,36)];
     [glass curveToPoint:NSMakePoint(4,5) controlPoint1:NSMakePoint(4,20) controlPoint2:NSMakePoint(24,20)];
@@ -548,6 +551,42 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
 }
 @end
 
+// The stone is already isolated in a transparency layer. Source-atop keeps
+// both the headset shadow and the water film inside its antialiased edge.
+static void DrawHeadsetShadow(NSRect frame, CGFloat offset) {
+    CGContextRef ctx=NSGraphicsContext.currentContext.CGContext;
+    CGContextSaveGState(ctx);
+    CGFloat scale=NSWidth(frame)/56, pad=PetPadScale(frame);
+    CGContextTranslateCTM(ctx,NSMinX(frame)+1.4,NSMinY(frame)-2);
+    CGContextScaleCTM(ctx,scale,scale);
+    CGPathRef band=CreatePetHeadband(frame,offset);
+    for (int i=0;i<3;i++) {
+        CGContextAddPath(ctx,band);
+        CGContextSetLineWidth(ctx,(9-2*i)*pad);
+        CGContextSetRGBStrokeColor(ctx,.04,.05,.08,.065);
+        CGContextStrokePath(ctx);
+    }
+    CGPathRelease(band);
+    for (int i=0;i<2;i++)
+        PetRadialLight(NSMakePoint(7+42*i,17),11*pad,14*pad,[NSColor colorWithWhite:.03 alpha:.52]);
+    CGContextRestoreGState(ctx);
+}
+
+static void DrawWetEdge(NSRect stone, CGFloat strength) {
+    static NSGradient *film;
+    if (!film) {
+        NSColor *water=[NSColor colorWithSRGBRed:.035 green:.10 blue:.15 alpha:1];
+        film=[[NSGradient alloc] initWithColorsAndLocations:
+            [water colorWithAlphaComponent:.34],(CGFloat)0,
+            [water colorWithAlphaComponent:.21],(CGFloat).42,
+            [water colorWithAlphaComponent:0],(CGFloat)1,nil];
+    }
+    CGContextSetAlpha(NSGraphicsContext.currentContext.CGContext,strength);
+    NSPoint foot=NSMakePoint(NSMidX(stone),NSMinY(stone));
+    [film drawFromPoint:foot toPoint:NSMakePoint(foot.x,foot.y+NSHeight(stone)*(.20+.14*strength))
+                  options:NSGradientDrawsBeforeStartingLocation];
+}
+
 @implementation PebblePetView
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
 - (BOOL)isOpaque { return NO; }
@@ -575,7 +614,9 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
         if (NSPointInRect(local,NSInsetRect(stone,-90,-90))) lights[count++]=local;
     }
     CGContextRef ctx=NSGraphicsContext.currentContext.CGContext;
-    if (count) CGContextBeginTransparencyLayer(ctx,NULL);
+    BOOL headphones=owner.activity==PebblePetActivityHeadphones;
+    BOOL surfaceLight=count || headphones || owner.wetness>0;
+    if (surfaceLight) CGContextBeginTransparencyLayer(ctx,NULL);
     [NSGraphicsContext saveGraphicsState];
     NSAffineTransform *transform=[NSAffineTransform transform];
     [transform translateXBy:NSMidX(art) yBy:NSMidY(art)];
@@ -584,13 +625,21 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     [transform translateXBy:-NSMidX(art) yBy:-NSMidY(art)];[transform concat];
     [owner.stoneImage drawInRect:stone fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1];
     [NSGraphicsContext restoreGraphicsState];
-    if (count) {
+    if (surfaceLight) {
         // World-space light clipped to the transformed stone, never the desktop.
         CGContextSaveGState(ctx);
         CGContextSetBlendMode(ctx,kCGBlendModeSourceAtop);
         for (NSUInteger i=0;i<count;i++)
             PetRadialLight(lights[i],90,90,[NSColor colorWithSRGBRed:1 green:.70 blue:.28 alpha:.40]);
         CGContextRestoreGState(ctx);
+        if (headphones || owner.wetness>0) {
+            [NSGraphicsContext saveGraphicsState];
+            [transform concat];
+            CGContextSetBlendMode(ctx,kCGBlendModeSourceAtop);
+            if (headphones) DrawHeadsetShadow(owner.podcastShortcutFrame,owner.headbandOffset);
+            if (owner.wetness>0) DrawWetEdge(stone,owner.wetness);
+            [NSGraphicsContext restoreGraphicsState];
+        }
         CGContextEndTransparencyLayer(ctx);
     }
     if (owner.activity==PebblePetActivityHeadphones) {
@@ -785,6 +834,7 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     NSMutableData *profile=[NSMutableData dataWithLength:sizeof(PetShape)];
     PetMeasureShape(profile.mutableBytes,plane.bytes,(int)self.bitmap.pixelsWide,(int)self.bitmap.pixelsHigh);
     self.shapeData=profile;
+    self.lastSplash=0;self.wetness=0;
     self.rollSpeed=0;
     self.supportLift=0;
     self.headphoneSpan = PebbleHeadphoneSpan(self.bitmap,.34);
@@ -1194,8 +1244,10 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
                 NSUInteger previous=skip.bounces;
                 skip=PebblePetAdvanceSkip(skip,visible,self.panel.frame.size,step);
                 remaining-=step;
-                if (skip.bounces>previous)
+                if (skip.bounces>previous) {
+                    self.lastSplash=now;
                     [self.effects addRippleAt:[self stoneContactAtPanelOrigin:skip.impactPosition] color:self.stoneColor];
+                }
             }
             self.skipState=skip;
             body=skip.body;
@@ -1287,7 +1339,13 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     }
     [self.effects updateAtTime:now anchor:self.effectAnchor visible:visible];
     // A settled asymmetric stone can have a nonzero angle. Redraw only on change.
-    BOOL animating=self.dragging || self.activity!=PebblePetActivityNone || !self.body.resting
+    CGFloat oldWetness=self.wetness;
+    if (self.lastSplash>0) {
+        CGFloat t=MAX(0,MIN(1,(now-self.lastSplash-.15)/1.85));
+        self.wetness=1-t*t*(3-2*t);
+        if (t>=1) self.lastSplash=0;
+    }
+    BOOL animating=oldWetness!=self.wetness || self.dragging || self.activity!=PebblePetActivityNone || !self.body.resting
         || self.skipState.active || self.celebrateUntil>now || oldAngle!=self.angle || oldLift!=self.supportLift || !wasStill
         || fabs(self.stretch-1)>0.0001 || fabs(self.campApproach)>0.05;
     BOOL focusSand=self.focusDeadline && !self.takingFocusBreak && self.focusDeadline.timeIntervalSinceNow>0;

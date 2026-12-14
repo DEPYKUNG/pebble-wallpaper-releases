@@ -154,6 +154,7 @@
     [self forEachRenderer:^(WKWebView *web) {
         [self performWallpaperScript:script inWeb:web reportErrors:YES completion:nil];
     }];
+    [self syncPetStone];
 }
 
 - (NSView *)backgroundPicker {

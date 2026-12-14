@@ -82,7 +82,7 @@
   {
     "name": "face-uniform",
     "before": "uniform sampler2D profiles,paintAtlas;",
-    "after": "uniform sampler2D profiles,paintAtlas;\nuniform float faces;"
+    "after": "uniform sampler2D profiles,paintAtlas;\nuniform float faces;\nuniform vec3 paperLight;"
   },
   {
     "name": "face-gate",
@@ -97,11 +97,11 @@
   {
     "name": "face-bindings",
     "before": "[\"res\",\"form\",\"feel\",\"pose\",\"phases\",\"color0\",\"color1\",\"color2\",\"profiles\",\"paintAtlas\"]",
-    "after": "[\"res\",\"form\",\"feel\",\"pose\",\"phases\",\"color0\",\"color1\",\"color2\",\"profiles\",\"paintAtlas\",\"faces\"]"
+    "after": "[\"res\",\"form\",\"feel\",\"pose\",\"phases\",\"color0\",\"color1\",\"color2\",\"profiles\",\"paintAtlas\",\"faces\",\"paperLight\"]"
   },
   {
     "name": "face-value",
     "before": "y.uniform2f(W.res,Q,dl),",
-    "after": "y.uniform2f(W.res,Q,dl),y.uniform1f(W.faces,pebbleFaces()==='off'?2:(pebbleFaces()==='on'?1:0)),"
+    "after": "y.uniform2f(W.res,Q,dl),y.uniform3fv(W.paperLight,window.pebblePaperLight??[.93,.93,.91]),y.uniform1f(W.faces,pebbleFaces()==='off'?2:(pebbleFaces()==='on'?1:0)),"
   }
 ]

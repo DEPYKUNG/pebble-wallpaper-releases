@@ -447,6 +447,31 @@ static NSString *const PetEnabledKey=@"DesktopPetEnabled";
                 [NSRunLoop.mainRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.025]];
                 peakRipples=MAX(peakRipples,pet.effects.rippleCount);
             }
+            if ([[pet valueForKey:@"wetness"] doubleValue]<=0) exit(20);
+            // Compare the same pose, without stepping the physics between samples.
+            NSView *spriteView=pet.panel.contentView;
+            NSBitmapImageRep *(^capture)(NSString *)=^NSBitmapImageRep *(NSString *name){
+                NSBitmapImageRep *image=[spriteView bitmapImageRepForCachingDisplayInRect:spriteView.bounds];
+                [spriteView cacheDisplayInRect:spriteView.bounds toBitmapImageRep:image];
+                NSString *path=[[self.testPreviewPath stringByDeletingLastPathComponent] stringByAppendingPathComponent:name];
+                if(![[image representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES])exit(20);
+                return image;
+            };
+            [pet setValue:@1 forKey:@"wetness"];
+            NSBitmapImageRep *wet=capture(@"pet-wet-preview.png");
+            [pet setValue:@0 forKey:@"wetness"];
+            NSBitmapImageRep *dry=capture(@"pet-dry-preview.png");
+            NSUInteger darkened=0;
+            for (NSInteger y=0;y<dry.pixelsHigh;y+=4) for (NSInteger x=0;x<dry.pixelsWide;x+=4) {
+                NSColor *a=[dry colorAtX:x y:y], *b=[wet colorAtX:x y:y];
+                if (fabs(a.alphaComponent-b.alphaComponent)>.012) exit(20);
+                if (a.alphaComponent>.99 && a.greenComponent-b.greenComponent>.012) darkened++;
+            }
+            if (!darkened) { NSLog(@"Missing wet contact shading");exit(20); }
+            [pet setValue:@1 forKey:@"wetness"];
+            [pet setValue:@(CACurrentMediaTime()-3) forKey:@"lastSplash"];
+            [NSApp sendAction:NSSelectorFromString(@"tick:") to:pet from:nil];
+            if ([[pet valueForKey:@"wetness"] doubleValue]!=0) exit(20);
             NSTimer *restored=[pet valueForKey:@"timer"];
             if (skipTimer.valid || !restored.valid || fabs(restored.timeInterval-idleInterval)>.00001) exit(20);
             if(pet.interacting || !peakRipples || fabs(initial.x-pet.panel.frame.origin.x)<30 ||

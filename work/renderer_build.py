@@ -65,6 +65,9 @@ def build_renderer(work, generated, resources):
     texture_pairs = texture_table(script)
     colors = json.loads((adapter / 'colors.json').read_text())
     script = apply_patches(script, json.loads((adapter / 'patches.json').read_text()))
+    mark = ' pigment=paintedMark(pigment,surface,level,grit,dust);'
+    material = (adapter / 'material.glsl').read_text()
+    script = replace_once(script, mark, material + '\n' + mark, 'surface-light')
     script += ('\nconst pebbleTextures = ' + json.dumps([key for key, _ in texture_pairs])
                + ';\nconst pebbleFamilies = '
                + json.dumps({key: spec for key, _, spec in colors}) + ';\n'
