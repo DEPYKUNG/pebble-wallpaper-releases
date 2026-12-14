@@ -1,8 +1,7 @@
 // scene = warmth, daylight, horizontal light direction, polish.
 // A negative polish identifies other renderers (badge, probes, pet).
 if (scene.w >= 0.) {
-    vec3 n = vec3(disk, height);
-    vec3 light = normalize(vec3(scene.z, .65, .88));
+    vec3 light = keyLight;
     float facing = max(0., dot(n, light));
     vec3 tint = vec3(.075, .012, -.088) * scene.x + vec3(.088 * scene.y);
     pigment *= 1. + tint * (.35 + .65 * facing);
