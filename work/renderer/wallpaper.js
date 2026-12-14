@@ -32,7 +32,15 @@ function drawWallpaper(renderer, stone) {
 // periodic, so it does not change the duration of a full turn.
 const spinSpeeds = new WeakMap();
 const rocking = new WeakMap();
-function wallpaperSpin(stone, redraw, rate, step, period) {
+// Approximate constant angular steps, with a bounded wait near each turn.
+// Quantize to avoid replacing the timer for insignificant speed changes.
+function rockingDelay(elapsed) {
+    const speedAt = ms => Math.max(.25,Math.abs(Math.cos(2*Math.PI*ms/60000)));
+    // Estimate the average velocity at the midpoint of the proposed step.
+    const halfStep = Math.min(300,80/speedAt(elapsed));
+    return Math.min(600,10*Math.round(16/speedAt(elapsed+halfStep)));
+}
+function wallpaperSpin(stone, redraw, rate, step, period, replaceTimer) {
     const mode = window.pebbleConfig.motion;
     if (mode !== 2) spinSpeeds.delete(stone);
     if (mode !== 1) rocking.delete(stone);
@@ -42,14 +50,25 @@ function wallpaperSpin(stone, redraw, rate, step, period) {
         let last = performance.now();
         const state = rocking.get(stone) ?? {center:stone.yaw, elapsed:0};
         rocking.set(stone,state);
-        return setInterval(() => {
+        let delay = rockingDelay(state.elapsed);
+        function rock() {
             const now = performance.now();
-            state.elapsed = (state.elapsed + Math.min(250,now-last)) % 60000;
+            state.elapsed = (state.elapsed + Math.min(delay+60,now-last)) % 60000;
             last = now;
             const offset = Math.PI/30 * Math.sin(2*Math.PI*state.elapsed/60000);
             stone.yaw = (state.center + offset) % (2*Math.PI);
+            const next = rockingDelay(state.elapsed);
+            if (delay !== next) {
+                clearInterval(timer);
+                delay = next;
+                timer = setInterval(rock, delay);
+                // Drag, visibility and teardown all cancel the upstream handle.
+                replaceTimer(timer);
+            }
             redraw();
-        }, 200);
+        }
+        let timer = setInterval(rock, delay);
+        return timer;
     }
     let last = performance.now(), speed = spinSpeeds.get(stone) ?? 0;
     const interval = Math.max(50,100/rate);

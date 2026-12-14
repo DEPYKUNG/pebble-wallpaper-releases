@@ -17,7 +17,7 @@
   {
     "name": "pause-policy",
     "before": "!document.hidden&&!Z.matches&&!h&&j&&(M=setInterval(()=>{F.yaw=(F.yaw+un)%(2*Math.PI),rl()},Gg))",
-    "after": "!window.pebblePaused&&!window.pebbleSmartPaused&&!window.pebbleStaticPaused&&!(window.pebbleConfig||{}).staticPass&&!document.hidden&&!Z.matches&&!h&&j?(M=wallpaperSpin(F,rl,window.pebbleConfig?.rotationRate??1,un,Gg)):spinSpeeds.delete(F)"
+    "after": "!window.pebblePaused&&!window.pebbleSmartPaused&&!window.pebbleStaticPaused&&!(window.pebbleConfig||{}).staticPass&&!document.hidden&&!Z.matches&&!h&&j?(M=wallpaperSpin(F,rl,window.pebbleConfig?.rotationRate??1,un,Gg,id=>{M=id})):spinSpeeds.delete(F)"
   },
   {
     "name": "pass-input",

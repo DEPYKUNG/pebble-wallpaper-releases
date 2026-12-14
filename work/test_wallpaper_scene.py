@@ -43,15 +43,32 @@ assert.equal(period,60000);
 clock+=period;tick();
 assert.equal(frames,1);assert.equal(still.yaw,.7);
 window.pebbleConfig.motion=1;
-wallpaperSpin(still,()=>{},2,Math.PI/15,240);
-for(let i=1;i<=300;i++){
-    clock+=period;tick();
-    assert(Math.abs(still.yaw-.7)<=Math.PI/30+1e-9);
-    if(i===75) assert(Math.abs(still.yaw-.7-Math.PI/30)<1e-9);
-    if(i===140)wallpaperSpin(still,()=>{},.5,Math.PI/15,240);
+let serial=0,active=new Set(),handle;
+function clearInterval(id){assert(active.delete(id));}
+setInterval=(fn,ms)=>{tick=fn;period=ms;active.add(++serial);return serial;};
+function startRock(rate){
+    handle=wallpaperSpin(still,()=>{},rate,Math.PI/15,240,id=>handle=id);
 }
+startRock(2);
+const startTime=clock;
+let count=0,peak=0,maxStep=0;
+while(clock-startTime<60000){
+    assert(period>=160 && period<=600);
+    const previous=still.yaw;
+    clock+=Math.min(period,60000-(clock-startTime));tick();
+    assert(active.size===1 && active.has(handle));
+    const angle=still.yaw-.7;
+    peak=Math.max(peak,Math.abs(angle));
+    maxStep=Math.max(maxStep,Math.abs(still.yaw-previous));
+    assert(Math.abs(angle-Math.PI/30*Math.sin(2*Math.PI*(clock-startTime)/60000))<1e-9);
+    if(++count===100){clearInterval(handle);startRock(.5);}
+}
+assert(peak>.1046 && peak<=Math.PI/30+1e-9);
+assert(count<260 && maxStep<.00193);
 assert.equal(still.yaw,.7);
 clock+=3600000;tick();assert(Math.abs(still.yaw-.7)<.003);
+clearInterval(handle);assert.equal(active.size,0);
+console.log({count,maxStepDegrees:maxStep*180/Math.PI});
 window.pebbleConfig.motion=2;
 const moving={yaw:0};
 wallpaperSpin(moving,()=>{},1,Math.PI/15,240);
