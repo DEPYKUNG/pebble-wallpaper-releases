@@ -72,6 +72,11 @@ def build_renderer(work, generated, resources):
     script = replace_once(script, charcoal, (adapter / 'pet-eyes.glsl').read_text() + '\n' + charcoal, 'eye-mask')
     mark = ' pigment=paintedMark(pigment,surface,level,grit,dust);'
     material = (adapter / 'material.glsl').read_text()
+    # Keep discrete ink bands smooth. The detailed contour normal belongs
+    # only in continuous lighting, where tiny slope changes cannot flip a band.
+    script = replace_once(script, 'dot(disk,vec2(.72,-.69))',
+                          'dot(disk,scene.w>=0. ? -normalize(keyLight.xy) : vec2(.72,-.69))',
+                          'ink-light-direction')
     surface = material + '\n' + (adapter / 'wallpaper.glsl').read_text()
     script = replace_once(script, mark, surface + '\n' + mark, 'surface-light')
     script = replace_once(script, ' if(alpha<=0.){gl_FragColor=vec4(0.);return;}',

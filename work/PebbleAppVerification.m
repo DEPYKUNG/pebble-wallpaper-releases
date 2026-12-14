@@ -191,6 +191,10 @@ static double LinearBackgroundChannel(uint32_t byte) {
          "const pixels=()=>{const p=new Uint8Array(canvas.width*canvas.height*4);"
          "gl.readPixels(0,0,canvas.width,canvas.height,gl.RGBA,gl.UNSIGNED_BYTE,p);return p;};"
          "const first=pixels(), snapshot=JSON.stringify(window.pebbleSnapshot());"
+         // readPixels starts at the bottom. Ignore opaque pigment and AA edges.
+         "let lower=0,upper=0;for(let i=3;i<first.length;i+=4){const a=first[i];"
+         "if(a>0&&a<100){if(i<first.length/2)lower+=a;else upper+=a;}}"
+         "if(lower<=upper||!lower)throw Error('Missing lower contact shadow');"
          "const preset=document.documentElement.dataset.pebbleBackground;"
          "window.verifySurface=()=>{if(!gl.getContextAttributes().premultipliedAlpha)return false;window.pebbleRedraw();const next=pixels();let changed=0;"
          "if(next.length!==first.length||snapshot!==JSON.stringify(window.pebbleSnapshot()))return false;"
