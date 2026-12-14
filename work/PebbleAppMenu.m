@@ -143,7 +143,24 @@
     [self.settings makeFirstResponder:self.tiltSlider];
 }
 
+- (void)selectWallpaperMotion:(id)sender {
+    self.wallpaperMotion = [sender isKindOfClass:NSSegmentedControl.class] ?
+        [sender selectedSegment] : [sender tag];
+    NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
+    [defaults setInteger:self.wallpaperMotion forKey:@"WallpaperMotion"];
+    [defaults removeObjectForKey:PausedPreference];
+    self.paused = NO;
+    if (self.petOnlyMode || self.staticWallpaperMode) [self resumeDynamicWallpaper:nil];
+    [self syncMotionControls];
+    [self updateMotionRenderers:YES];
+}
+
 - (void)syncMotionControls {
+    for (NSMenuItem *item in self.motionItems) item.state = !self.petOnlyMode && item.tag == self.wallpaperMotion;
+    self.motionPicker.selectedSegment = self.petOnlyMode ? -1 : self.wallpaperMotion;
+    self.speedPicker.enabled = self.wallpaperMotion == 2 && !self.petOnlyMode;
+    for (NSMenuItem *entry in self.speedMenu.supermenu.itemArray)
+        if (entry.submenu == self.speedMenu) entry.hidden = self.wallpaperMotion != 2 || self.petOnlyMode;
     NSString *tilt = [self tiltTitle:self.tiltDegrees];
     self.tiltSlider.integerValue = self.tiltDegrees;
     self.tiltValue.stringValue = tilt;
@@ -161,14 +178,14 @@
 
 - (NSString *)motionConfigScript {
     return [NSString stringWithFormat:@"window.pebbleConfig = window.pebbleConfig || {};"
-            "window.pebbleConfig.tiltDegrees = %ld; window.pebbleConfig.rotationRate = %.1f;",
-            (long)self.tiltDegrees, self.rotationRate];
+            "window.pebbleConfig.tiltDegrees = %ld; window.pebbleConfig.rotationRate = %.1f; window.pebbleConfig.motion = %ld;",
+            (long)self.tiltDegrees, self.rotationRate, (long)self.wallpaperMotion];
 }
 
 - (void)updateMotionRenderers:(BOOL)restartTimer {
     [self syncRendererStartupScripts];
     NSString *update = restartTimer
-        ? @"document.dispatchEvent(new Event('visibilitychange'));" : @"window.pebbleRedraw?.();";
+        ? @"document.dispatchEvent(new Event('visibilitychange'));window.pebbleRedraw?.();" : @"window.pebbleRedraw?.();";
     NSString *script = [self.motionConfigScript stringByAppendingString:update];
     [self forEachRenderer:^(WKWebView *web) {
         [self performWallpaperScript:script inWeb:web reportErrors:YES completion:nil];
