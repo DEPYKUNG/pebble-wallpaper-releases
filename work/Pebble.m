@@ -36,6 +36,9 @@ static NSMenu *AddSubmenu(NSMenu *menu, NSString *title) {
     }
     self.face = [self known:[NSUserDefaults.standardUserDefaults stringForKey:FacePreference]
                          in:PebbleFaceKeys count:PebbleFaceCount];
+    NSString *finish = [defaults stringForKey:FinishPreference];
+    self.finish = [finish isEqualToString:@"random"] ? nil :
+        ([self known:finish in:PebbleFinishKeys count:PebbleFinishCount] ?: @"raw");
     self.texture = [self known:[NSUserDefaults.standardUserDefaults stringForKey:TexturePreference]
                             in:PebbleTextureKeys count:PebbleTextureCount];
     self.palette = [self known:[NSUserDefaults.standardUserDefaults stringForKey:PalettePreference]

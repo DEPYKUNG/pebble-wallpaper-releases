@@ -24,8 +24,13 @@ NSDictionary *PebbleNormalizeStone(id value, NSArray<NSString *> *textures) {
     }
     id yaw = stone[@"yaw"] ?: @0, pitch = stone[@"pitch"] ?: @(-.12);
     if (!NumberInRange(yaw, -2 * M_PI, 2 * M_PI, NO) || !NumberInRange(pitch, -M_PI_2, M_PI_2, NO)) return nil;
-    return @{@"schemaVersion":@1, @"seed":stone[@"seed"], @"texture":stone[@"texture"],
-        @"colors":colors, @"faces":stone[@"faces"], @"yaw":yaw, @"pitch":pitch};
+    NSMutableDictionary *result = [@{@"schemaVersion":@1, @"seed":stone[@"seed"], @"texture":stone[@"texture"],
+        @"colors":colors, @"faces":stone[@"faces"], @"yaw":yaw, @"pitch":pitch} mutableCopy];
+    // Missing and original finishes share the legacy representation and identity.
+    for (NSUInteger i=1;i<PebbleFinishCount;i++) {
+        if ([@(PebbleFinishKeys[i]) isEqual:stone[@"finish"]]) result[@"finish"]=stone[@"finish"];
+    }
+    return result;
 }
 
 NSDictionary *PebbleNormalizeHistory(id value, NSArray<NSString *> *textures) {
@@ -54,6 +59,15 @@ NSDictionary *PebbleStoneIdentity(NSDictionary *stone) {
     return [stone dictionaryWithValuesForKeys:@[@"seed", @"texture", @"colors", @"faces"]];
 }
 
+// Badges and play history follow the stone. Favorites distinguish finishes.
+NSDictionary *PebbleFavoriteIdentity(NSDictionary *stone) {
+    NSDictionary *identity = PebbleStoneIdentity(stone);
+    if (!stone[@"finish"] || [stone[@"finish"] isEqual:@"raw"]) return identity;
+    NSMutableDictionary *result = [identity mutableCopy];
+    result[@"finish"] = stone[@"finish"];
+    return result;
+}
+
 NSArray *PebbleNormalizeFavorites(id value, NSArray<NSString *> *textures) {
     NSMutableArray *result = [NSMutableArray array];
     NSMutableSet *identities = [NSMutableSet set];
@@ -61,7 +75,7 @@ NSArray *PebbleNormalizeFavorites(id value, NSArray<NSString *> *textures) {
     for (id candidate in value) {
         NSDictionary *stone = PebbleNormalizeStone(candidate, textures);
         if (!stone) continue;
-        NSDictionary *identity = PebbleStoneIdentity(stone);
+        NSDictionary *identity = PebbleFavoriteIdentity(stone);
         if ([identities containsObject:identity]) continue;
         NSMutableDictionary *entry = [stone mutableCopy];
         if (NumberInRange(candidate[@"collectedAt"], 0, 253402300799, NO))

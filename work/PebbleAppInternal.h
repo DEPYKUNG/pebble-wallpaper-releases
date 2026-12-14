@@ -45,6 +45,8 @@ typedef NS_ENUM(NSInteger, PebbleSettingsPane) {
 static NSString *const PebbleFavoritesKey = @"FavoritePebbles";
 static NSString *const SmartPauseDisabledKey = @"SmartPauseDisabled";
 static NSString *const PebbleToneMessage = @"pebbleTone";
+static NSString *const FinishPreference = @"WallpaperFinish";
+static const char *const PebbleFinishLabels[] = {"原石","磨砂石","河滩石","石英石","火山石","湿润石"};
 static NSString *const TexturePreference = @"WallpaperTexture";
 static NSString *const PalettePreference = @"WallpaperPalette";
 static NSString *const FacePreference = @"WallpaperFace";
@@ -127,9 +129,9 @@ NSImage *PebbleMenuBarIcon(void);
 @property (strong) NSStatusItem *statusItem;
 @property (strong) NSArray<NSMenuItem *> *motionItems;
 @property NSInteger wallpaperMotion; // 0 still, 1 gentle, 2 spin
-@property (strong) NSMenu *textureMenu;
+@property (strong) NSMenu *finishMenu, *textureMenu;
 @property (strong) NSMenu *paletteMenu;
-@property (copy) NSString *texture;
+@property (copy) NSString *finish, *texture;
 @property (copy) NSString *palette;
 @property (copy) NSString *backgroundPreset;
 @property (strong) NSMutableArray<NSButton *> *backgroundButtons;
@@ -154,7 +156,7 @@ NSImage *PebbleMenuBarIcon(void);
 @property NSTimeInterval lastOperationError;
 @property NSUInteger recoveryVerificationStage;
 @property (copy) NSDictionary *recoveryExpectedHistory;
-@property (strong) NSPopUpButton *texturePopUp, *palettePopUp, *facePopUp;
+@property (strong) NSPopUpButton *finishPopUp, *texturePopUp, *palettePopUp, *facePopUp;
 @property (strong) NSArray<NSView *> *panes;
 @property (strong) NSSegmentedControl *motionPicker;
 @property NSInteger tiltDegrees;
@@ -241,6 +243,7 @@ NSImage *PebbleMenuBarIcon(void);
 - (void)storeChoice:(NSString *)choice forKey:(NSString *)key;
 - (void)selectFace:(id)sender;
 - (NSString *)choiceFrom:(id)sender;
+- (void)selectFinish:(id)sender;
 - (void)selectTexture:(id)sender;
 - (void)selectPalette:(id)sender;
 @end

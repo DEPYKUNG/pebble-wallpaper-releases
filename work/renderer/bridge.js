@@ -81,7 +81,21 @@ function pebbleSeed() {
 // Called for the pebble raised on load and for every later one. An unrecognized
 // name would quietly render as an untextured or randomly coloured stone, so
 // only honour keys that are actually in the tables.
+const pebbleFinishes = ['raw','matte','river','quartz','volcanic','wet'];
+function chosenFinish() {
+    const key = window.pebbleConfig.finish;
+    if (key === 'random') return pebbleFinishes[Math.floor(Math.random()*pebbleFinishes.length)];
+    return pebbleFinishes.includes(key) ? key : 'raw';
+}
+function refinishPebble(stone) {
+    stone.finish = chosenFinish();
+    const history = window.pebbleHistory;
+    if (!history) return;
+    history.current = snapshotPebble(stone);
+    window.webkit.messageHandlers.pebbleHistory.postMessage(history);
+}
 function applyPebbleConfig(pebble) {
+    pebble.finish = window.pebbleRestoring ? (window.pebbleRestoring.finish || 'raw') : chosenFinish();
     if (pebbleTextures.includes(window.pebbleConfig.texture)) {
         pebble.texture = window.pebbleConfig.texture;
     }
@@ -150,6 +164,7 @@ function pebbleFaces() {
 
 function snapshotPebble(pebble, faces = pebbleFaces() ?? '') {
     return {schemaVersion: 1, seed: pebble.seed, texture: pebble.texture,
+        ...(pebble.finish && pebble.finish !== 'raw' ? {finish:pebble.finish} : {}),
         colors: [...pebble.colors], faces, yaw: pebble.yaw, pitch: pebble.pitch};
 }
 

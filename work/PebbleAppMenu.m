@@ -86,7 +86,10 @@
 }
 
 - (void)addChoiceMenusTo:(NSMenu *)menu {
-    self.textureMenu = [self addChoicesTitled:@"鹅卵石材质" keys:PebbleTextureKeys
+    self.finishMenu = [self addChoicesTitled:@"鹅卵石材质" keys:PebbleFinishKeys
+        labels:PebbleFinishLabels count:PebbleFinishCount action:@selector(selectFinish:) toMenu:menu];
+    [self mark:self.finish inMenu:self.finishMenu];
+    self.textureMenu = [self addChoicesTitled:@"鹅卵石纹理" keys:PebbleTextureKeys
                                        labels:PebbleTextureLabels count:PebbleTextureCount
                                        action:@selector(selectTexture:) toMenu:menu];
     self.paletteMenu = [self addChoicesTitled:@"鹅卵石颜色" keys:PebbleColorKeys
@@ -238,14 +241,14 @@
 }
 
 - (NSString *)rendererConfigScript {
-    // Both keys come from the generated tables, so they are plain identifiers.
+    // Keys are whitelisted before injection.
     NSString *texture = self.texture ? [NSString stringWithFormat:@"'%@'", self.texture] : @"null";
     NSString *palette = self.palette ? [NSString stringWithFormat:@"'%@'", self.palette] : @"null";
     return [NSString stringWithFormat:@"window.pebbleConfig = window.pebbleConfig || {};"
             "window.pebbleConfig.texture = %@; window.pebbleConfig.palette = %@;"
-            "window.pebbleConfig.faces = %@;"
+            "window.pebbleConfig.finish = '%@';window.pebbleConfig.faces = %@;"
             "window.pebbleStaticPaused = %@;window.pebblePaused = %@;%@%@%@",
-            texture, palette,
+            texture, palette, self.finish ?: @"random",
             self.face ? [NSString stringWithFormat:@"'%@'", self.face] : @"null",
             (self.staticWallpaperMode || self.petOnlyMode) ? @"true" : @"false", self.paused ? @"true" : @"false",
             self.smartPauseScript, self.backgroundConfigScript, self.motionConfigScript];
@@ -278,6 +281,18 @@
     NSMenuItem *item = [sender isKindOfClass:NSPopUpButton.class] ?
         ((NSPopUpButton *)sender).selectedItem : sender;
     return item.representedObject;
+}
+
+- (void)selectFinish:(id)sender {
+    self.finish = [self known:[self choiceFrom:sender] in:PebbleFinishKeys count:PebbleFinishCount];
+    [NSUserDefaults.standardUserDefaults setObject:self.finish ?: @"random" forKey:FinishPreference];
+    [self mark:self.finish inMenu:self.finishMenu];
+    [self syncSettingsControls];
+    [self syncRendererStartupScripts];
+    NSString *script = [self.rendererConfigScript stringByAppendingString:@"window.pebbleRefinish?.()"];
+    [self forEachRenderer:^(WKWebView *web) {
+        [self performWallpaperScript:script inWeb:web reportErrors:YES completion:nil];
+    }];
 }
 
 - (void)selectTexture:(id)sender {

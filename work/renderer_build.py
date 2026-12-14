@@ -94,6 +94,7 @@ def build_renderer(work, generated, resources):
                           'surfaceInk(base,inkPosition,scene.w>=0. ? clamp(footprint,pixel,3.*pixel) : pixel)',
                           'side-ink-filter')
     surface = material + '\n' + (adapter / 'wallpaper.glsl').read_text()
+    surface += '\n' + (adapter / 'finish.glsl').read_text()
     script = replace_once(script, mark, surface + '\n' + mark, 'surface-light')
     script = replace_once(script, ' if(alpha<=0.){gl_FragColor=vec4(0.);return;}',
                           (adapter / 'depth.glsl').read_text(), 'paper-shadow')

@@ -361,7 +361,7 @@
     entry[@"collectedAt"] = @(NSDate.date.timeIntervalSince1970);
     entry[@"collectionSource"] = source;
     for (NSUInteger index = 0; index < self.favorites.count; index++) {
-        if ([PebbleStoneIdentity(self.favorites[index]) isEqual:PebbleStoneIdentity(stone)]) {
+        if ([PebbleFavoriteIdentity(self.favorites[index]) isEqual:PebbleFavoriteIdentity(stone)]) {
             NSDictionary *previous = self.favorites[index];
             entry[@"collectedAt"] = previous[@"collectedAt"];
             entry[@"collectionSource"] = previous[@"collectionSource"];

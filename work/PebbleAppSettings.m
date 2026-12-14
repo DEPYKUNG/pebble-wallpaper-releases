@@ -222,6 +222,8 @@
 }
 
 - (NSView *)generalPane {
+    self.finishPopUp = [self popUpWithKeys:PebbleFinishKeys labels:PebbleFinishLabels
+        count:PebbleFinishCount selected:self.finish action:@selector(selectFinish:)];
     self.texturePopUp = [self popUpWithKeys:PebbleTextureKeys labels:PebbleTextureLabels
         count:PebbleTextureCount selected:self.texture action:@selector(selectTexture:)];
     self.palettePopUp = [self popUpWithKeys:PebbleColorKeys labels:PebbleColorLabels
@@ -236,7 +238,8 @@
         [self rowWithSymbol:@"repeat" title:@"换一颗鹅卵石"
                    subtitle:nil
                     control:[self actionButton:@"换一颗" action:@selector(changePebble:)]],
-        [self rowWithSymbol:@"grid" title:@"材质"
+        [self rowWithSymbol:@"package" title:@"材质" subtitle:nil control:self.finishPopUp],
+        [self rowWithSymbol:@"grid" title:@"纹理"
                    subtitle:nil control:self.texturePopUp],
         [self rowWithSymbol:@"palette" title:@"颜色"
                    subtitle:nil control:self.palettePopUp],
@@ -346,6 +349,7 @@
 }
 
 - (void)syncSettingsControls {
+    [self selectChoice:self.finish inPopUp:self.finishPopUp];
     [self selectChoice:self.texture inPopUp:self.texturePopUp];
     [self selectChoice:self.palette inPopUp:self.palettePopUp];
     [self selectChoice:self.face inPopUp:self.facePopUp];
@@ -556,7 +560,7 @@
 
 - (void)editStoneNote:(NSButton *)sender {
     if ((NSUInteger)sender.tag >= self.favorites.count) return;
-    NSDictionary *identity = PebbleStoneIdentity(self.favorites[sender.tag]);
+    NSDictionary *identity = PebbleFavoriteIdentity(self.favorites[sender.tag]);
     NSAlert *alert = [NSAlert new];
     alert.messageText = @"石头日记";
     alert.informativeText = @"给这颗石头留一句话。留空即可清除备注。";
@@ -570,7 +574,7 @@
     [alert beginSheetModalForWindow:self.settings completionHandler:^(NSModalResponse response) {
         if (response != NSAlertFirstButtonReturn) return;
         NSUInteger index = [self.favorites indexOfObjectPassingTest:^BOOL(NSDictionary *entry, NSUInteger idx, BOOL *stop) {
-            return [PebbleStoneIdentity(entry) isEqual:identity];
+            return [PebbleFavoriteIdentity(entry) isEqual:identity];
         }];
         if (index == NSNotFound) return;
         NSString *note = [field.stringValue stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceAndNewlineCharacterSet];
@@ -578,7 +582,7 @@
         NSMutableDictionary *updated = [self.favorites[index] mutableCopy];
         updated[@"note"] = note.length ? note : nil;
         self.favorites[index] = updated;
-        if ([PebbleStoneIdentity(self.journalPassStone) isEqual:identity]) self.journalPassStone = updated;
+        if ([PebbleFavoriteIdentity(self.journalPassStone) isEqual:identity]) self.journalPassStone = updated;
         [self persistFavorites];
     }];
 }

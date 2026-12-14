@@ -21,6 +21,18 @@ int main(void) { @autoreleasepool {
  NSMutableDictionary *pose=[migrated mutableCopy]; pose[@"yaw"]=@1.2; pose[@"pitch"]=@.3;
  CHECK([PebbleNormalizeStone(pose,textures) isEqual:pose]);
  CHECK(PebbleNormalizeFavorites(@[legacy,@"bad",migrated,pose],textures).count==1);
+ NSMutableDictionary *finished = [legacy mutableCopy];
+ for (NSString *key in @[@"matte",@"river",@"quartz",@"volcanic",@"wet"]) {
+    finished[@"finish"]=key;
+    CHECK([PebbleStoneIdentity(finished) isEqual:legacy]);
+    CHECK(![PebbleFavoriteIdentity(finished) isEqual:PebbleFavoriteIdentity(legacy)]);
+    CHECK([PebbleNormalizeStone(finished,textures)[@"finish"] isEqual:key]);
+    CHECK(PebbleNormalizeFavorites(@[legacy,finished],textures).count==2);
+ }
+ for (id key in @[@"raw",@"unknown",NSNull.null]) {
+    finished[@"finish"]=key;
+    CHECK([PebbleNormalizeStone(finished,textures) isEqual:migrated]);
+ }
  NSMutableDictionary *journal = [legacy mutableCopy];
  journal[@"collectedAt"] = @1795520000;
  journal[@"collectionSource"] = @"skip";

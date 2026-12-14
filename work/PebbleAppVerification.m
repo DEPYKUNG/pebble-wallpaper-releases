@@ -39,10 +39,10 @@
     // The saved choices arrive through a document-start user script, a path no
     // amount of JavaScript testing covers. Check it before overwriting them.
     [web evaluateJavaScript:@"[window.pebbleConfig.texture, window.pebbleConfig.palette,"
-                             " window.pebbleConfig.faces]"
+                             " window.pebbleConfig.faces,window.pebbleConfig.finish]"
           completionHandler:^(NSArray *injected, NSError *read) {
         NSArray *expected = @[self.texture ?: (id)NSNull.null, self.palette ?: (id)NSNull.null,
-                              self.face ?: (id)NSNull.null];
+                              self.face ?: (id)NSNull.null,self.finish ?: @"random"];
         if (read || ![injected isKindOfClass:NSArray.class] || ![injected isEqualToArray:expected]) {
             NSLog(@"Saved choices %@ did not reach the page (got %@)", expected, injected);
             exit(7);
@@ -116,6 +116,10 @@
          "window.pebbleHistory = {};"
          "Object.assign(window.pebbleConfig, {seed:111, texture:'rings', palette:'red', faces:'on'});"
          "window.pebbleThrow(); const saved = JSON.stringify(window.pebbleHistory.current);"
+         "const originalFinish=window.pebbleConfig.finish,previousBefore=window.pebbleHistory.previous;"
+         "window.pebbleConfig.finish='quartz';window.pebbleRefinish();"
+         "if(window.pebbleHistory.current.finish!=='quartz'||window.pebbleHistory.previous!==previousBefore)throw Error('Finish history');"
+         "window.pebbleConfig.finish=originalFinish;window.pebbleRestore(JSON.parse(saved));"
          "const savedFrame = canvas.toDataURL();"
          "Object.assign(window.pebbleConfig, {seed:222, texture:'stripes', palette:'blue', faces:'off'});"
          "window.pebbleThrow(); const second = JSON.stringify(window.pebbleHistory.current);"
