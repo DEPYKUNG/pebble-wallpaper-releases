@@ -77,6 +77,22 @@ def build_renderer(work, generated, resources):
     script = replace_once(script, 'dot(disk,vec2(.72,-.69))',
                           'dot(disk,scene.w>=0. ? -normalize(keyLight.xy) : vec2(.72,-.69))',
                           'ink-light-direction')
+    # Differentiate the same interpolated mineral field without more noise samples.
+    script = replace_once(script, 'float pigmentNoise(vec3 p){',
+                          'float mineralNoise(vec3 p, out vec3 slope){', 'mineral-noise')
+    corners = ' vec4 corners=mix(nearLayer,farLayer,t.z);'
+    script = replace_once(script, corners, corners + '\n' + (adapter / 'mineral.glsl').read_text(),
+                          'mineral-gradient')
+    filtered = 'float filteredPigment(vec3 p,float frequency,float footprint){'
+    script = replace_once(script, filtered,
+                          'float pigmentNoise(vec3 p){vec3 unused;return mineralNoise(p,unused);}\n' + filtered,
+                          'mineral-wrapper')
+    script = replace_once(script, 'float grit=filteredPigment(stone,41.,footprint);',
+                          'vec3 mineralSlope; float grit=mineralNoise(stone*41.,mineralSlope)'
+                          '*(1.-smoothstep(.48,1.75,41.*footprint));', 'mineral-grit')
+    script = replace_once(script, 'surfaceInk(base,inkPosition,pixel)',
+                          'surfaceInk(base,inkPosition,scene.w>=0. ? clamp(footprint,pixel,3.*pixel) : pixel)',
+                          'side-ink-filter')
     surface = material + '\n' + (adapter / 'wallpaper.glsl').read_text()
     script = replace_once(script, mark, surface + '\n' + mark, 'surface-light')
     script = replace_once(script, ' if(alpha<=0.){gl_FragColor=vec4(0.);return;}',
