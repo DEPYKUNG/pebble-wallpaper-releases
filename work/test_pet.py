@@ -102,6 +102,19 @@ int main(){@autoreleasepool{
    body=skip.body;for(int i=0;i<1000;i++)body=PebblePetAdvance(body,water,size,.033);
    CHECK(body.resting&&body.position.y==NSMinY(water));
  }
+ // Same wall-clock time, including fractional frames across water contacts.
+ PebblePetSkip slow=PebblePetBeginSkip((PebblePetBody){NSMakePoint(-1700,30),NSMakePoint(780,0),NO},water,size,7);
+ PebblePetSkip fast=slow;
+ for(int i=0;i<30 && slow.active && fast.active;i++){
+    slow=PebblePetAdvanceSkip(slow,water,size,1./30);
+    for(int j=0;j<2;j++)fast=PebblePetAdvanceSkip(fast,water,size,1./60);
+    CHECK(slow.bounces==fast.bounces);
+    if(slow.active && fast.active){
+        CHECK(fabs(slow.body.position.x-fast.body.position.x)<.001);
+        CHECK(fabs(slow.body.position.y-fast.body.position.y)<.001);
+    }
+ }
+ CHECK(slow.bounces==7);
  PebblePetSkip high=PebblePetBeginSkip((PebblePetBody){NSMakePoint(-1700,330),NSMakePoint(500,-110),NO},water,size,3);
  CHECK(high.body.velocity.y==-110 && high.waterline==NSMinY(water));
  for(int i=0;i<500 && high.bounces==0;i++)high=PebblePetAdvanceSkip(high,water,size,.016);
