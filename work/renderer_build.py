@@ -72,10 +72,18 @@ def build_renderer(work, generated, resources):
     script = replace_once(script, charcoal, (adapter / 'pet-eyes.glsl').read_text() + '\n' + charcoal, 'eye-mask')
     mark = ' pigment=paintedMark(pigment,surface,level,grit,dust);'
     material = (adapter / 'material.glsl').read_text()
-    script = replace_once(script, mark, material + '\n' + mark, 'surface-light')
+    surface = material + '\n' + (adapter / 'wallpaper.glsl').read_text()
+    script = replace_once(script, mark, surface + '\n' + mark, 'surface-light')
+    script = replace_once(script, ' if(alpha<=0.){gl_FragColor=vec4(0.);return;}',
+                          (adapter / 'depth.glsl').read_text(), 'paper-shadow')
+    script = replace_once(script, ' gl_FragColor=vec4(pigment,alpha);',
+                          ' float behind=castAlpha*(1.-alpha);\n'
+                          ' gl_FragColor=vec4(mix(pigment,shade,behind/(alpha+behind)),alpha+behind);',
+                          'paper-edge-composite')
     script += ('\nconst pebbleTextures = ' + json.dumps([key for key, _ in texture_pairs])
                + ';\nconst pebbleFamilies = '
                + json.dumps({key: spec for key, _, spec in colors}) + ';\n'
+               + (adapter / 'wallpaper.js').read_text() + '\n'
                + (adapter / 'bridge.js').read_text())
     for name in manifest['native_api']:
         if len(re.findall(r'window\.' + re.escape(name) + r'\s*=', script)) != 1:

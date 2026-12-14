@@ -1,0 +1,55 @@
+// Local civil time only. Interpolate across midnight without another timer.
+// Columns: local hour, warmth, daylight, horizontal light direction.
+const paperDay = [
+    [0, -.44, -.75, .18], [5, -.33, -.58, -.32], [7.5, .84, .12, -.67],
+    [13, .05, .85, -.20], [17.5, .92, .16, .55], [21, -.18, -.52, .38],
+    [24, -.44, -.75, .18]
+];
+function paperLighting(hour) {
+    const i = paperDay.findIndex(row => row[0] > hour);
+    const a = paperDay[i-1], b = paperDay[i];
+    const t = (hour-a[0])/(b[0]-a[0]);
+    return a.slice(1).map((v,k) => v+(b[k+1]-v)*t*t*(3-2*t));
+}
+
+function polishFor(stone) {
+    const finish = {none:.52, veins:.74, stripes:.48, rings:.62, terrazzo:.32,
+        broadStripes:.44, collage:.16, pixel:.24, hatching:.12};
+    return (finish[stone.texture] ?? .42) + .23*pebbleRandom(stone.seed+4271)();
+}
+
+// Only the main canvas and wallpaper export opt in. Never persist scene
+// information in a stone: the badge and the pet have their own lighting.
+function drawWallpaper(renderer, stone) {
+    if (window.pebbleConfig.staticPass) return renderer.draw(stone);
+    const now = new Date();
+    const hour = now.getHours()+now.getMinutes()/60;
+    const scene = [...paperLighting(hour), polishFor(stone)];
+    renderer.draw({...stone, scene});
+}
+
+// Integrate angular speed with exponential damping. Phase modulation is
+// periodic, so it does not change the duration of a full turn.
+const spinSpeeds = new WeakMap();
+function wallpaperSpin(stone, redraw, rate, step, period) {
+    let last = performance.now(), speed = spinSpeeds.get(stone) ?? 0;
+    const interval = Math.max(50,100/rate);
+    return setInterval(() => {
+        const now = performance.now();
+        const dt = Math.max(0, Math.min(250,now-last));
+        last = now;
+        const target = step*rate/period;
+        const tau = 380;
+        const response = 1-Math.exp(-dt/tau);
+        const arc = target*dt+(speed-target)*tau*response;
+        speed += (target-speed)*response;
+        spinSpeeds.set(stone,speed);
+        const a = stone.yaw;
+        // Invert the monotone phase mapping p(a) = a + .075 sin(a).
+        const phase = a+.075*Math.sin(a)+arc;
+        let next = a+arc;
+        for (let i=0;i<2;i++) next -= (next+.075*Math.sin(next)-phase)/(1+.075*Math.cos(next));
+        stone.yaw = next % (2*Math.PI);
+        redraw();
+    }, interval);
+}

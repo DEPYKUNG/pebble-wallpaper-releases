@@ -2,6 +2,39 @@
 
 @implementation PebbleApp (Verification)
 
+// Override only this isolated verification page's clock. Keep actual wall time
+// fixed for the remaining pixel comparisons, even across a local minute boundary.
+- (void)verifyWallpaperScene:(WKWebView *)web then:(void (^)(void))next {
+    NSString *script=@"(()=>{const RealDate=window.Date;let hour=13;"
+        "window.Date=class extends RealDate{getHours(){return hour}getMinutes(){return 0}};"
+        "const previous=window.pebbleSnapshot(),history=window.pebbleHistory;"
+        "window.pebbleHistory=null;"
+        "try{window.pebbleRestore({...previous,seed:373,texture:'veins',faces:'on',yaw:0,pitch:-.12,"
+        " colors:['#788f93','#b6cdbe','#415d6c']});"
+        "const canvas=document.querySelector('canvas');"
+        "const frame=h=>{hour=h;window.pebbleRedraw();return canvas.toDataURL()};"
+        "const morning=frame(7),pet=window.pebblePetFrame();"
+        "const noon=frame(13),night=frame(23);"
+        "const ok=morning!==noon && noon!==night && morning!==night && pet===window.pebblePetFrame() && frame(7)===morning;"
+        "const images=[7,13,23].map(h=>{hour=h;return window.pebbleExport(960,600)});"
+        "return {ok,images};"
+        "}finally{hour=13;window.pebbleRestore(previous);window.pebbleHistory=history;}})()";
+    [web evaluateJavaScript:script completionHandler:^(NSDictionary *result,NSError *error){
+        NSArray *images=result[@"images"];
+        if (error || ![result[@"ok"] boolValue] || images.count!=3 || [NSSet setWithArray:images].count!=3) {
+            NSLog(@"Wallpaper lighting verification failed: %@",error);exit(8);
+        }
+        for (NSUInteger i=0;i<images.count;i++) {
+            NSString *name=[NSString stringWithFormat:@"wallpaper-%@.png",@[@"morning",@"noon",@"night"][i]];
+            NSString *path=[[self.testPreviewPath stringByDeletingLastPathComponent] stringByAppendingPathComponent:name];
+            NSData *png=[[NSData alloc] initWithBase64EncodedString:images[i] options:0];
+            if (![png writeToFile:path atomically:YES])exit(8);
+        }
+        NSLog(@"Wallpaper clock, export lighting, pet isolation and repeatability verified.");
+        next();
+    }];
+}
+
 - (void)verifyChoicesReachPage:(WKWebView *)web then:(void (^)(void))next {
     // The saved choices arrive through a document-start user script, a path no
     // amount of JavaScript testing covers. Check it before overwriting them.
@@ -14,7 +47,7 @@
             NSLog(@"Saved choices %@ did not reach the page (got %@)", expected, injected);
             exit(7);
         }
-        [self verifyOverrides:web then:next];
+        [self verifyWallpaperScene:web then:^{ [self verifyOverrides:web then:next]; }];
     }];
 }
 
@@ -288,7 +321,7 @@ static double LinearBackgroundChannel(uint32_t byte) {
 }
 
 - (void)verifyStaticPause:(WKWebView *)web {
-    BOOL paused = self.paused, staticMode = self.staticWallpaperMode;
+    BOOL paused = self.paused, staticMode = self.staticWallpaperMode, petOnly = self.petOnlyMode;
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
     NSDictionary *arguments = [defaults volatileDomainForName:NSArgumentDomain];
     NSMutableDictionary *testArguments = [arguments mutableCopy] ?: [NSMutableDictionary dictionary];
@@ -300,6 +333,7 @@ static double LinearBackgroundChannel(uint32_t byte) {
         [defaults setVolatileDomain:arguments ?: @{} forName:NSArgumentDomain];
         self.paused = paused;
         self.staticWallpaperMode = staticMode;
+        self.petOnlyMode = petOnly;
         [self forEachRenderer:^(WKWebView *view) { [self applyPauseTo:view]; }];
         NSLog(@"Static mode stops animation timers even with smart pause disabled; manual pause and exports verified.");
         [self verifyRendererCommands:web];
@@ -307,11 +341,12 @@ static double LinearBackgroundChannel(uint32_t byte) {
 }
 
 - (void)verifyStaticPauseStep:(NSUInteger)step web:(WKWebView *)web then:(void (^)(void))next {
-    if (step == 4) {
+    if (step == 5) {
         [web evaluateJavaScript:@"delete document.hidden" completionHandler:nil];next(); return;
     }
     [web evaluateJavaScript:[NSString stringWithFormat:@"Object.defineProperty(document, 'hidden', {configurable:true,value:%@});",step==3?@"true":@"false"] completionHandler:nil];
     self.staticWallpaperMode = step == 0;
+    self.petOnlyMode = step == 4;
     self.paused = step == 1;
     [self forEachRenderer:^(WKWebView *view) { [self applyPauseTo:view]; }];
     [web callAsyncJavaScript:
@@ -327,9 +362,9 @@ static double LinearBackgroundChannel(uint32_t byte) {
          "reduced:matchMedia('(prefers-reduced-motion: reduce)').matches,hidden:document.hidden};"
         arguments:@{} inFrame:nil inContentWorld:WKContentWorld.pageWorld
         completionHandler:^(NSDictionary *result, NSError *error) {
-        BOOL stopped = step < 2 || step==3 || [result[@"reduced"] boolValue];
+        BOOL stopped = step < 2 || step>=3 || [result[@"reduced"] boolValue];
         BOOL ticksStopped = [result[@"before"] isEqual:result[@"after"]];
-        if (error || !result || [result[@"static"] boolValue] != (step == 0) ||
+        if (error || !result || [result[@"static"] boolValue] != (step == 0 || step == 4) ||
             [result[@"manual"] boolValue] != (step == 1) || [result[@"smart"] boolValue] ||
             ![result[@"exported"] boolValue] ||
             (stopped ? (!ticksStopped || [result[@"active"] integerValue] != 0)

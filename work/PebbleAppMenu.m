@@ -230,7 +230,7 @@
             "window.pebbleStaticPaused = %@;window.pebblePaused = %@;%@%@%@",
             texture, palette,
             self.face ? [NSString stringWithFormat:@"'%@'", self.face] : @"null",
-            self.staticWallpaperMode ? @"true" : @"false", self.paused ? @"true" : @"false",
+            (self.staticWallpaperMode || self.petOnlyMode) ? @"true" : @"false", self.paused ? @"true" : @"false",
             self.smartPauseScript, self.backgroundConfigScript, self.motionConfigScript];
 }
 

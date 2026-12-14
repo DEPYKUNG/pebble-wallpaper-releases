@@ -113,7 +113,7 @@ function renderPebbleWallpaper(stone, atlas, width, height) {
     layer.width = layer.height = Math.min(width, height);
     const renderer = Mg(layer, atlas);
     try {
-        renderer.draw(stone);
+        drawWallpaper(renderer, stone);
         const context = output.getContext('2d');
         context.fillStyle = getComputedStyle(document.body).backgroundColor;
         context.fillRect(0, 0, output.width, output.height);
