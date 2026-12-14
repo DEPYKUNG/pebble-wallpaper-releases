@@ -21,6 +21,7 @@
 @property (nonatomic, readonly) NSImage *stoneImage;
 - (instancetype)initWithDefaults:(NSUserDefaults *)defaults;
 - (BOOL)setStonePNG:(NSData *)data;
+- (BOOL)setStonePNG:(NSData *)data face:(NSDictionary *)face;
 - (void)setSuspended:(BOOL)suspended;
 - (void)refreshScreens;
 - (void)summon:(id)sender;

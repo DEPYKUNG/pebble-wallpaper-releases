@@ -52,7 +52,7 @@
   {
     "name": "native-api",
     "before": "j=Mg(R,ql),rl(),k()",
-    "after": "j=Mg(R,ql),rl(),updateDesktopTone(R),window.pebbleRedraw=()=>{rl();updateDesktopTone(R)},window.pebbleExport=(width,height)=>renderPebbleWallpaper(F,ql,width,height),window.pebblePetFrame=()=>renderPebblePet(F,ql),window.pebbleFavoritePet=stone=>renderFavoritePet(stone,ql),window.pebbleSnapshot=()=>snapshotPebble(F),k()"
+    "after": "j=Mg(R,ql),rl(),updateDesktopTone(R),window.pebbleRedraw=()=>{rl();updateDesktopTone(R)},window.pebbleExport=(width,height)=>renderPebbleWallpaper(F,ql,width,height),window.pebblePetFrame=animated=>renderPebblePet(F,ql,animated),window.pebbleFavoritePet=(stone,animated)=>renderFavoritePet(stone,ql,animated),window.pebbleSnapshot=()=>snapshotPebble(F),k()"
   },
   {
     "name": "apply-config-history",
@@ -82,7 +82,7 @@
   {
     "name": "face-uniform",
     "before": "uniform sampler2D profiles,paintAtlas;",
-    "after": "uniform sampler2D profiles,paintAtlas;\nuniform float faces;\nuniform vec3 paperLight;"
+    "after": "uniform sampler2D profiles,paintAtlas;\nuniform float faces;\nuniform vec3 paperLight;\nuniform float eyePass;"
   },
   {
     "name": "face-gate",
@@ -97,11 +97,11 @@
   {
     "name": "face-bindings",
     "before": "[\"res\",\"form\",\"feel\",\"pose\",\"phases\",\"color0\",\"color1\",\"color2\",\"profiles\",\"paintAtlas\"]",
-    "after": "[\"res\",\"form\",\"feel\",\"pose\",\"phases\",\"color0\",\"color1\",\"color2\",\"profiles\",\"paintAtlas\",\"faces\",\"paperLight\"]"
+    "after": "[\"res\",\"form\",\"feel\",\"pose\",\"phases\",\"color0\",\"color1\",\"color2\",\"profiles\",\"paintAtlas\",\"faces\",\"paperLight\",\"eyePass\"]"
   },
   {
     "name": "face-value",
     "before": "y.uniform2f(W.res,Q,dl),",
-    "after": "y.uniform2f(W.res,Q,dl),y.uniform3fv(W.paperLight,window.pebblePaperLight??[.93,.93,.91]),y.uniform1f(W.faces,pebbleFaces()==='off'?2:(pebbleFaces()==='on'?1:0)),"
+    "after": "y.uniform2f(W.res,Q,dl),y.uniform1f(W.eyePass,x.eyePass??0),y.uniform3fv(W.paperLight,window.pebblePaperLight??[.93,.93,.91]),y.uniform1f(W.faces,pebbleFaces()==='off'?2:(pebbleFaces()==='on'?1:0)),"
   }
 ]

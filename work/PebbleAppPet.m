@@ -5,6 +5,7 @@ static NSString *const PetEnabledKey=@"DesktopPetEnabled";
 
 @interface PebblePetController (PetSceneChecks)
 - (NSRect)campFrame;
+- (BOOL)updateExpression:(NSTimeInterval)now delta:(CGFloat)dt pointer:(NSPoint)pointer reduced:(BOOL)reduced;
 - (NSRect)podcastShortcutFrame;
 - (CGFloat)headbandOffset;
 - (BOOL)containsPodcastShortcut:(NSPoint)point;
@@ -86,9 +87,9 @@ static NSString *const PetEnabledKey=@"DesktopPetEnabled";
         if (!web || web.loading) return; // didFinishNavigation will request a fresh sprite.
         NSUInteger generation=++self.petGeneration;
         NSString *script = self.petFavoriteStone
-            ? [NSString stringWithFormat:@"(()=>{const stone=%@;return {stone,png:window.pebbleFavoritePet(stone)}})()",
+            ? [NSString stringWithFormat:@"(()=>{const stone=%@;return {stone,...window.pebbleFavoritePet(stone,true)}})()",
                 [self jsonForPebble:self.petFavoriteStone]]
-            : @"({stone:window.pebbleSnapshot?.(),png:window.pebblePetFrame?.()})";
+            : @"({stone:window.pebbleSnapshot?.(),...window.pebblePetFrame?.(true)})";
         [self performWallpaperScript:script inWeb:web reportErrors:NO completion:^(id result,NSError *error){
             if (generation!=self.petGeneration || self.pet!=pet || error) return;
             if (![result isKindOfClass:NSDictionary.class]) return;
@@ -97,7 +98,7 @@ static NSString *const PetEnabledKey=@"DesktopPetEnabled";
             NSDictionary *previous = self.petStoneSnapshot;
             NSDictionary *stone = PebbleNormalizeStone(result[@"stone"], self.stoneTextures);
             self.petStoneSnapshot = stone;
-            if (![pet setStonePNG:data]) {
+            if (![pet setStonePNG:data face:result[@"face"]]) {
                 self.petStoneSnapshot = previous;
                 NSLog(@"Desktop pet sprite unavailable; keeping the last valid image.");
             } else if (![PebbleStoneIdentity(stone) isEqual:PebbleStoneIdentity(previous)]) {
@@ -379,7 +380,12 @@ static NSString *const PetEnabledKey=@"DesktopPetEnabled";
         "for(let i=0;i<12;i++)window.pebblePetFrame();}"
         "finally{window.pebbleConfig.faces=oldConfig;if(current)current.faces=oldRecord;}"
         "const stone=window.pebbleSnapshot();const favoriteMatches=window.pebbleFavoritePet(stone)===window.pebblePetFrame();"
-        "return {png,favoriteMatches,faceVisible:png!==off,alive:!document.querySelector('canvas').getContext('webgl').isContextLost(),"
+        "const sample={...stone,seed:373,texture:'broadStripes',colors:['#8b9891','#c3d0b5','#546e6b'],faces:'on'};"
+        "const big=window.pebbleFavoritePet(sample,true),dots=window.pebbleFavoritePet({...sample,seed:104},true);"
+        "const plain=window.pebbleFavoritePet({...sample,faces:'off'},true);"
+        "const match=JSON.stringify(window.pebbleFavoritePet(stone,true))===JSON.stringify(window.pebblePetFrame(true));"
+        "return {png,big,dots,expressions:match&&!plain.face&&big.face?.dots===false&&dots.face?.dots===true,"
+        "favoriteMatches,faceVisible:png!==off,alive:!document.querySelector('canvas').getContext('webgl').isContextLost(),"
         "unchanged:before===JSON.stringify(window.pebbleSnapshot())}})()";
     [web evaluateJavaScript:script completionHandler:^(NSDictionary *result,NSError *error){
         NSData *png=[result[@"png"] isKindOfClass:NSString.class]?[[NSData alloc] initWithBase64EncodedString:result[@"png"] options:0]:nil;
@@ -401,6 +407,38 @@ static NSString *const PetEnabledKey=@"DesktopPetEnabled";
         };
         [pet setSuspended:YES];
         if(![pet setStonePNG:png] || pet.panel.opaque || pet.panel.canBecomeKeyWindow || pet.panel.isVisible)exit(18);
+        if (![result[@"expressions"] boolValue]) { NSLog(@"Pet face extraction failed");exit(18); }
+        NSView *expressionView=pet.panel.contentView;
+        void (^snapshot)(NSString *)=^(NSString *name){
+            NSBitmapImageRep *rep=[expressionView bitmapImageRepForCachingDisplayInRect:expressionView.bounds];
+            [expressionView cacheDisplayInRect:expressionView.bounds toBitmapImageRep:rep];
+            NSString *path=[[self.testPreviewPath stringByDeletingLastPathComponent] stringByAppendingPathComponent:name];
+            if (![[rep representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:path atomically:YES])exit(18);
+        };
+        for (NSString *key in @[@"dots",@"big"]) {
+            NSDictionary *sample=result[key];
+            NSData *base=[[NSData alloc] initWithBase64EncodedString:sample[@"png"] options:0];
+            if (![pet setStonePNG:base face:sample[@"face"]]) exit(18);
+            snapshot([NSString stringWithFormat:@"pet-%@-open.png",key]);
+            NSString *fixture=[[self.testPreviewPath stringByDeletingLastPathComponent] stringByAppendingPathComponent:
+                [NSString stringWithFormat:@"pet-%@-fixture.json",key]];
+            if (![[NSJSONSerialization dataWithJSONObject:sample options:0 error:nil] writeToFile:fixture atomically:YES])exit(18);
+            [pet setValue:@100 forKey:@"nextBlink"];
+            [pet updateExpression:100 delta:.04 pointer:NSZeroPoint reduced:NO];
+            [pet updateExpression:100.08 delta:.04 pointer:NSZeroPoint reduced:NO];
+            if ([[pet valueForKey:@"lid"] doubleValue]<.99) exit(18);
+            snapshot([NSString stringWithFormat:@"pet-%@-closed.png",key]);
+            [pet updateExpression:100.22 delta:.04 pointer:NSZeroPoint reduced:YES];
+            if ([[pet valueForKey:@"lid"] doubleValue]!=0) exit(18);
+        }
+        NSPoint right=NSMakePoint(NSMaxX(pet.panel.frame)+32,NSMidY(pet.panel.frame));
+        [pet setValue:@0 forKey:@"nextGlance"];
+        [pet updateExpression:101 delta:.05 pointer:right reduced:NO];
+        NSPoint glance=[[pet valueForKey:@"gaze"] pointValue];
+        if (glance.x<=0 || hypot(glance.x,glance.y)>1) exit(18);
+        [pet updateExpression:101.1 delta:.04 pointer:right reduced:YES];
+        if (!NSEqualPoints([[pet valueForKey:@"gaze"] pointValue],NSZeroPoint))exit(18);
+        [pet setValue:@(CACurrentMediaTime()+5) forKey:@"nextBlink"];
         BOOL hit=NO,miss=NO;
         NSRect frame=pet.panel.frame;
         for(NSUInteger x=0;x<12;x++)for(NSUInteger y=0;y<12;y++){
@@ -413,7 +451,11 @@ static NSString *const PetEnabledKey=@"DesktopPetEnabled";
         if(!pet.dragging || !pet.interacting)exit(18);
         [pet dragToPoint:NSMakePoint(pointer.x-90,pointer.y+80) time:1.05];
         if(NSEqualPoints(frame.origin,pet.panel.frame.origin))exit(18);
+        [pet updateExpression:CACurrentMediaTime() delta:.05 pointer:pointer reduced:NO];
+        if ([[pet valueForKey:@"gaze"] pointValue].y>=0)exit(18);
         [pet endDragAtTime:1.08];if(pet.dragging || pet.interacting)exit(18);
+        [pet updateExpression:CACurrentMediaTime() delta:.05 pointer:pointer reduced:NO];
+        if ([[pet valueForKey:@"alert"] doubleValue]<=0)exit(18);
         [pet beginDragAtPoint:pointer time:2];[pet setSuspended:YES];
         if(pet.dragging || pet.panel.isVisible)exit(18);
         [pet setSuspended:NO];
@@ -493,6 +535,10 @@ static NSString *const PetEnabledKey=@"DesktopPetEnabled";
         if (!focus || ![NSApp sendAction:focus.action to:focus.target from:focus]) exit(21);
         NSDate *deadline = [pet valueForKey:@"focusDeadline"];
         if (deadline.timeIntervalSinceNow < 1495) exit(21);
+        [pet setValue:@(CACurrentMediaTime()+8) forKey:@"nextBlink"];
+        for (int i=0;i<5;i++) [pet updateExpression:CACurrentMediaTime() delta:.05 pointer:NSZeroPoint reduced:NO];
+        if ([[pet valueForKey:@"gaze"] pointValue].x<=0) exit(21);
+        snapshot(@"pet-focus-preview.png");
         NSMenu *focusMenu = [pet valueForKey:@"petMenu"];
         NSMenuItem *stopFocus = focusMenu.itemArray.firstObject;
         if (![stopFocus.title hasPrefix:@"结束专注"] ||
@@ -560,6 +606,8 @@ static NSString *const PetEnabledKey=@"DesktopPetEnabled";
         NSMenuItem *sleep=[activities itemWithTitle:@"睡觉"];
         if(!podcast || !sleep || ![NSApp sendAction:podcast.action to:podcast.target from:podcast] ||
            ![pet.panel.contentView.accessibilityValue isEqual:@"录播客中"] || !pet.effects.message.length)exit(21);
+        [pet updateExpression:CACurrentMediaTime() delta:.05 pointer:NSZeroPoint reduced:NO];
+        if ([[pet valueForKey:@"gaze"] pointValue].x<=0)exit(21);
         NSView *podcastView=pet.panel.contentView;
         NSBitmapImageRep *podcastPreview=[podcastView bitmapImageRepForCachingDisplayInRect:podcastView.bounds];
         [podcastView cacheDisplayInRect:podcastView.bounds toBitmapImageRep:podcastPreview];
@@ -567,6 +615,8 @@ static NSString *const PetEnabledKey=@"DesktopPetEnabled";
         if(![[podcastPreview representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:podcastPath atomically:YES])exit(21);
         if(![NSApp sendAction:sleep.action to:sleep.target from:sleep] ||
            ![pet.panel.contentView.accessibilityValue isEqual:@"睡觉中"] || pet.effects.message)exit(21);
+        [pet updateExpression:CACurrentMediaTime() delta:.05 pointer:NSZeroPoint reduced:YES];
+        if ([[pet valueForKey:@"lid"] doubleValue]!=1) exit(21);
         NSBitmapImageRep *sleepPreview=[podcastView bitmapImageRepForCachingDisplayInRect:podcastView.bounds];
         [podcastView cacheDisplayInRect:podcastView.bounds toBitmapImageRep:sleepPreview];
         NSString *sleepPath=[[self.testPreviewPath stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"pet-sleep-preview.png"];
@@ -593,6 +643,18 @@ static NSString *const PetEnabledKey=@"DesktopPetEnabled";
                 if (![[pet valueForKey:@"campLampOn"] boolValue] || ![earnedBadges containsObject:@"camp"]) exit(21);
                 [NSApp sendAction:toggle to:pet from:nil];
                 if ([[pet valueForKey:@"campLampOn"] boolValue]) exit(21);
+            }
+            if (i==1) {
+                for (int k=0;k<5;k++) [pet updateExpression:CACurrentMediaTime() delta:.05 pointer:NSZeroPoint reduced:NO];
+                if ([[pet valueForKey:@"gaze"] pointValue].x<=0) exit(21);
+            }
+            if (i==2) {
+                [pet setValue:@(CACurrentMediaTime()-.4) forKey:@"activityStart"];
+                [pet setValue:@(CACurrentMediaTime()-.033) forKey:@"lastTick"];
+                [NSApp sendAction:NSSelectorFromString(@"tick:") to:pet from:nil];
+                double lag=[[pet valueForKey:@"headsetLag"] doubleValue];
+                BOOL reduced=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion || NSProcessInfo.processInfo.lowPowerModeEnabled;
+                if (fabs(lag)>1.4 || (reduced ? lag!=0 : fabs(lag)<.01)) exit(21);
             }
             NSBitmapImageRep *preview=[podcastView bitmapImageRepForCachingDisplayInRect:podcastView.bounds];
             [podcastView cacheDisplayInRect:podcastView.bounds toBitmapImageRep:preview];

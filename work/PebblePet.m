@@ -165,6 +165,12 @@ typedef NS_ENUM(NSInteger, PebblePetActivity) {
 @property NSPanel *groundPanel;
 - (void)updateGroundProjection;
 @property NSRange headphoneSpan, crownSpan;
+@property (copy) NSDictionary *face;
+@property NSPoint gaze, cropOrigin, eyeCenter;
+@property CGFloat lid, alert, headsetLag, headsetVelocity;
+@property NSTimeInterval nextBlink, blinkStart, glanceUntil, nextGlance, releaseUntil;
+- (NSRect)hourglassFrame;
+- (CGFloat)headsetAngle;
 - (CGFloat)headbandOffset;
 @property NSData *stonePNGData;
 @property NSTimer *timer;
@@ -587,6 +593,47 @@ static void DrawWetEdge(NSRect stone, CGFloat strength) {
                   options:NSGradientDrawsBeforeStartingLocation];
 }
 
+static void DrawPetEyes(PebblePetController *owner, NSRect stone) {
+    if (!owner.face) return;
+    CGContextRef ctx=NSGraphicsContext.currentContext.CGContext;
+    BOOL dots=[owner.face[@"dots"] boolValue];
+    CGFloat sx=NSWidth(stone)/owner.bitmap.pixelsWide, sy=NSHeight(stone)/owner.bitmap.pixelsHigh;
+    CGFloat open=1-owner.lid;
+    for (NSArray *eye in owner.face[@"eyes"]) {
+        CGFloat x=NSMinX(stone)+([eye[0] doubleValue]-owner.cropOrigin.x)*sx;
+        CGFloat y=NSMinY(stone)+([eye[1] doubleValue]-owner.cropOrigin.y)*sy;
+        CGFloat rx=[eye[2] doubleValue]*sx,ry=[eye[3] doubleValue]*sy;
+        CGContextSaveGState(ctx);
+        CGContextTranslateCTM(ctx,x,y);
+        CGContextConcatCTM(ctx,CGAffineTransformMake(rx,[eye[4] doubleValue]*sy,0,ry,0,0));
+        CGContextSetRGBFillColor(ctx,.075,.066,.063,.96);
+        if (open<.18) {
+            // A short curved ink stroke reads as a closed lid at small sizes.
+            CGFloat w=dots?1.25:.84;
+            CGContextSetRGBStrokeColor(ctx,.075,.066,.063,.96);
+            CGContextSetLineWidth(ctx,dots?.43:.22);
+            CGContextSetLineCap(ctx,kCGLineCapRound);
+            CGContextMoveToPoint(ctx,-w,.10);
+            CGContextAddQuadCurveToPoint(ctx,0,-.50,w,.10);
+            CGContextStrokePath(ctx);
+        } else {
+            CGContextScaleCTM(ctx,1,open*(1+.12*owner.alert));
+            if (dots) {
+                CGContextFillEllipseInRect(ctx,CGRectMake(-1+.36*owner.gaze.x,-1+.23*owner.gaze.y,2,2));
+            } else {
+                CGContextSetRGBFillColor(ctx,.966,.956,.935,.96);
+                CGContextFillEllipseInRect(ctx,CGRectMake(-1,-1,2,2));
+                CGFloat radius=.407-.10*owner.alert;
+                CGFloat idle=MAX(0,1-hypot(owner.gaze.x,owner.gaze.y)*1.45);
+                CGFloat u=.28*idle+.45*owner.gaze.x,v=.20*idle+.45*owner.gaze.y;
+                CGContextSetRGBFillColor(ctx,.075,.066,.063,.98);
+                CGContextFillEllipseInRect(ctx,CGRectMake(u-radius,v-radius,2*radius,2*radius));
+            }
+        }
+        CGContextRestoreGState(ctx);
+    }
+}
+
 @implementation PebblePetView
 - (BOOL)acceptsFirstMouse:(NSEvent *)event { return YES; }
 - (BOOL)isOpaque { return NO; }
@@ -624,7 +671,15 @@ static void DrawWetEdge(NSRect stone, CGFloat strength) {
     [transform scaleXBy:1/owner.stretch yBy:owner.stretch];
     [transform translateXBy:-NSMidX(art) yBy:-NSMidY(art)];[transform concat];
     [owner.stoneImage drawInRect:stone fromRect:NSZeroRect operation:NSCompositingOperationSourceOver fraction:1];
+    DrawPetEyes(owner,stone);
     [NSGraphicsContext restoreGraphicsState];
+    NSAffineTransform *headset=nil;
+    if (headphones) {
+        headset=[NSAffineTransform transform];
+        [headset translateXBy:NSMidX(art) yBy:NSMidY(art)];
+        [headset rotateByDegrees:owner.headsetAngle];
+        [headset translateXBy:-NSMidX(art) yBy:-NSMidY(art)];
+    }
     if (surfaceLight) {
         // World-space light clipped to the transformed stone, never the desktop.
         CGContextSaveGState(ctx);
@@ -632,30 +687,33 @@ static void DrawWetEdge(NSRect stone, CGFloat strength) {
         for (NSUInteger i=0;i<count;i++)
             PetRadialLight(lights[i],90,90,[NSColor colorWithSRGBRed:1 green:.70 blue:.28 alpha:.40]);
         CGContextRestoreGState(ctx);
-        if (headphones || owner.wetness>0) {
+        if (headphones) {
+            [NSGraphicsContext saveGraphicsState];
+            [headset concat];
+            CGContextSetBlendMode(ctx,kCGBlendModeSourceAtop);
+            DrawHeadsetShadow(owner.podcastShortcutFrame,owner.headbandOffset);
+            [NSGraphicsContext restoreGraphicsState];
+        }
+        if (owner.wetness>0) {
             [NSGraphicsContext saveGraphicsState];
             [transform concat];
             CGContextSetBlendMode(ctx,kCGBlendModeSourceAtop);
-            if (headphones) DrawHeadsetShadow(owner.podcastShortcutFrame,owner.headbandOffset);
-            if (owner.wetness>0) DrawWetEdge(stone,owner.wetness);
+            DrawWetEdge(stone,owner.wetness);
             [NSGraphicsContext restoreGraphicsState];
         }
         CGContextEndTransparencyLayer(ctx);
     }
     if (owner.activity==PebblePetActivityHeadphones) {
         [NSGraphicsContext saveGraphicsState];
-        [transform concat];
+        [headset concat];
         DrawPetOuting(owner.activity,owner.podcastShortcutFrame,0,NO,owner.headbandOffset);
         [NSGraphicsContext restoreGraphicsState];
     }
     if (owner.focusDeadline && !owner.takingFocusBreak) {
         NSTimeInterval remaining = owner.focusDeadline.timeIntervalSinceNow;
         if (remaining > 0) {
-            CGFloat scale = MAX(.75, MIN(1.05, NSWidth(self.bounds)/156));
-            CGFloat width = 28*scale;
-            CGFloat x = MIN(NSMaxX(self.bounds)-width-4,NSMaxX(stone)+4);
             CGFloat fraction = MIN(1,remaining/(60*MAX(1,owner.focusMinutes)));
-            DrawFocusHourglass(NSMakeRect(x,NSMinY(stone)-2,width,41*scale),fraction);
+            DrawFocusHourglass(owner.hourglassFrame,fraction);
         }
     } else if (owner.activity==PebblePetActivityPodcast) {
         NSRect mic=PetMicrophoneFrame(art,self.bounds);
@@ -816,11 +874,20 @@ static void DrawWetEdge(NSRect stone, CGFloat strength) {
     self.petView.needsDisplay = YES;
 }
 
-- (BOOL)setStonePNG:(NSData *)data {
+- (BOOL)setStonePNG:(NSData *)data { return [self setStonePNG:data face:nil]; }
+- (BOOL)setStonePNG:(NSData *)data face:(NSDictionary *)face {
+    if (![face isKindOfClass:NSDictionary.class]) face=nil;
+    NSArray *eyes=face[@"eyes"];
+    if (face && (![eyes isKindOfClass:NSArray.class] || eyes.count!=2 || ![face[@"dots"] isKindOfClass:NSNumber.class])) return NO;
+    for (NSArray *eye in eyes) {
+        if (![eye isKindOfClass:NSArray.class] || eye.count!=5) return NO;
+        for (NSNumber *v in eye) if (![v isKindOfClass:NSNumber.class] || !isfinite(v.doubleValue) || fabs(v.doubleValue)>1024) return NO;
+        if ([eye[2] doubleValue]<=0 || [eye[3] doubleValue]<=0) return NO;
+    }
     if (self.invalidated || data.length>4*1024*1024) return NO;
     // The wallpaper page re-sends the same sprite when a screen reloads. The pose
     // search is deterministic, so identical bytes are the image already on screen.
-    if (self.stonePNGData && [data isEqualToData:self.stonePNGData]) return YES;
+    if ((self.face==face || [self.face isEqual:face]) && self.stonePNGData && [data isEqualToData:self.stonePNGData]) return YES;
     NSBitmapImageRep *source=data?[NSBitmapImageRep imageRepWithData:data]:nil;
     if (!source || !source.hasAlpha || source.pixelsWide<32 || source.pixelsWide>1024 || source.pixelsHigh>1024) return NO;
     NSInteger minX, minY, maxX, maxY;
@@ -828,6 +895,13 @@ static void DrawWetEdge(NSRect stone, CGFloat strength) {
     CGImageRef cropped=CGImageCreateWithImageInRect(source.CGImage,CGRectMake(minX,minY,maxX-minX+1,maxY-minY+1));
     if (!cropped) return NO;
     self.bitmap=[[NSBitmapImageRep alloc] initWithCGImage:cropped];
+    self.face=face;
+    self.cropOrigin=NSMakePoint(minX,source.pixelsHigh-maxY-1);
+    if (face) self.eyeCenter=NSMakePoint((([eyes[0][0] doubleValue]+[eyes[1][0] doubleValue])*.5-minX)/self.bitmap.pixelsWide,
+        (([eyes[0][1] doubleValue]+[eyes[1][1] doubleValue])*.5-self.cropOrigin.y)/self.bitmap.pixelsHigh);
+    self.gaze=NSZeroPoint;self.lid=0;self.alert=0;
+    self.nextBlink=CACurrentMediaTime()+2+arc4random_uniform(3000)/1000.;
+    self.blinkStart=self.glanceUntil=self.releaseUntil=0;
     // These contact samples depend on the cropped sprite, never on its pose.
     NSData *plane=PebbleAttachAlphaPlane(self.bitmap);
     self.contactRows=PebbleContactRows(self.bitmap,plane);
@@ -905,7 +979,7 @@ static void DrawWetEdge(NSRect stone, CGFloat strength) {
     NSPoint local = [self.panel convertPointFromScreen:point];
     if (self.activity == PebblePetActivityPodcast) return NSPointInRect(local,frame);
     NSRect art = self.artRect;
-    CGFloat radians = -self.angle * M_PI/180;
+    CGFloat radians = -self.headsetAngle * M_PI/180;
     CGFloat dx=local.x-NSMidX(art), dy=local.y-NSMidY(art);
     CGFloat scale=NSWidth(frame)/56;
     CGFloat x=((dx*cos(radians)-dy*sin(radians))*self.stretch+NSMidX(art)-NSMinX(frame))/scale;
@@ -942,6 +1016,7 @@ static void DrawWetEdge(NSRect stone, CGFloat strength) {
 - (void)endActivityAt:(NSTimeInterval)now {
     [self.shortcutTip clear];
     self.activity=PebblePetActivityNone;
+    self.headsetLag=self.headsetVelocity=self.lid=0;
     self.campLampOn = NO;
     self.campApproach = 0;
     self.automaticActivity=NO;
@@ -954,6 +1029,8 @@ static void DrawWetEdge(NSRect stone, CGFloat strength) {
     [self cancelPlay];
     self.celebrateUntil=0;
     self.activity=activity;
+    self.lid=activity==PebblePetActivitySleep ? 1 : 0;
+    self.releaseUntil=self.blinkStart=self.alert=0;
     self.automaticActivity=automatic;
     self.activityStart=now;
     self.activityEnd=now+(activity==PebblePetActivitySleep?18:15);
@@ -1185,6 +1262,81 @@ static void DrawWetEdge(NSRect stone, CGFloat strength) {
     if (!self.groundPanel.isVisible) [self.groundPanel orderWindow:NSWindowBelow relativeTo:self.panel.windowNumber];
 }
 
+// Use the same pivot and angle for the ear pads, their shading and hit tests.
+- (CGFloat)headsetAngle { return self.angle+self.headsetLag; }
+
+- (NSRect)hourglassFrame {
+    CGFloat scale=MAX(.75,MIN(1.05,NSWidth(self.petView.bounds)/156));
+    NSRect stone=PebbleStoneDrawRect(self.artRect);
+    CGFloat width=28*scale;
+    return NSMakeRect(MIN(NSMaxX(self.petView.bounds)-width-4,NSMaxX(stone)+4),
+                      NSMinY(stone)-2,width,41*scale);
+}
+
+- (BOOL)updateExpression:(NSTimeInterval)now delta:(CGFloat)dt pointer:(NSPoint)pointer reduced:(BOOL)reduced {
+    if (!self.face) return NO;
+    NSPoint old=self.gaze, target=NSZeroPoint;
+    CGFloat previous=self.lid,alert=self.alert;
+    BOOL asleep=self.activity==PebblePetActivitySleep;
+    self.lid=asleep ? 1 : 0;
+    self.alert=0;
+    if (reduced || asleep || self.menuOpen || self.carryingTrash) {
+        self.gaze=NSZeroPoint;
+        self.glanceUntil=0;
+        self.blinkStart=0;
+    } else {
+        if (self.dragging) {
+            target=NSMakePoint(0,-1);
+        } else if (self.releaseUntil>now) {
+            self.alert=MIN(1,(self.releaseUntil-now)*5);
+            target=NSMakePoint(0,-.75);
+        } else if (!self.skipping) {
+            NSPoint look=NSZeroPoint;
+            BOOL fixed=YES;
+            if (self.activity==PebblePetActivityPodcast) {
+                NSRect mic=self.podcastShortcutFrame;
+                look=NSMakePoint(NSMidX(mic),NSMinY(mic)+.72*NSHeight(mic));
+            } else if (self.activity==PebblePetActivityCook) {
+                NSRect pot=self.campFrame;
+                look=NSMakePoint(NSMidX(pot),NSMinY(pot)+NSHeight(pot)*.38);
+            } else if (self.focusDeadline && !self.takingFocusBreak) {
+                NSRect glass=self.hourglassFrame;
+                look=NSMakePoint(NSMidX(glass),NSMidY(glass));
+            } else {
+                fixed=NO;
+                look=NSMakePoint(pointer.x-NSMinX(self.panel.frame),pointer.y-NSMinY(self.panel.frame));
+            }
+            NSRect art=self.artRect,stone=PebbleStoneDrawRect(art);
+            CGFloat r=-self.angle*M_PI/180;
+            CGFloat dx=look.x-NSMidX(art),dy=look.y-NSMidY(art);
+            CGFloat x=dx*cos(r)-dy*sin(r)+NSMidX(art)-NSMinX(stone)-self.eyeCenter.x*NSWidth(stone);
+            CGFloat y=dx*sin(r)+dy*cos(r)+NSMidY(art)-NSMinY(stone)-self.eyeCenter.y*NSHeight(stone);
+            CGFloat distance=hypot(x,y);
+            if (!fixed && distance<230 && now>=self.nextGlance) {
+                self.glanceUntil=now+1.25;
+                self.nextGlance=now+4+arc4random_uniform(3000)/1000.;
+            }
+            if (fixed || (now<self.glanceUntil && distance<250)) {
+                CGFloat scale=(fixed?.95:.82)/MAX(14,distance);
+                target=NSMakePoint(x*scale,y*scale);
+            }
+        }
+        if (!self.dragging && !self.skipping && now>self.releaseUntil && now>=self.nextBlink) {
+            self.blinkStart=now;
+            self.nextBlink=now+3.2+arc4random_uniform(4200)/1000.;
+        }
+        if (self.blinkStart>0) {
+            double age=now-self.blinkStart;
+            self.lid=MAX(0,MIN(1,MIN(age/.065,(.19-age)/.10)));
+            if (age>=.19) self.blinkStart=0;
+        }
+        CGFloat blend=1-exp(-dt*18);
+        self.gaze=NSMakePoint(old.x+(target.x-old.x)*blend,old.y+(target.y-old.y)*blend);
+        if (hypot(self.gaze.x-target.x,self.gaze.y-target.y)<.008) self.gaze=target;
+    }
+    return !NSEqualPoints(old,self.gaze) || previous!=self.lid || alert!=self.alert;
+}
+
 - (void)tick:(NSTimer *)timer {
     double now=CACurrentMediaTime(),elapsed=MAX(0,now-self.lastTick),dt=MIN(.05,elapsed);self.lastTick=now;
     BOOL reduced=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion||NSProcessInfo.processInfo.lowPowerModeEnabled;
@@ -1323,7 +1475,19 @@ static void DrawWetEdge(NSRect stone, CGFloat strength) {
         self.stretch=1;
     }
     [self updateGroundProjection];
+    if (self.activity==PebblePetActivityHeadphones && !reduced && !self.menuOpen) {
+        // Damped angular spring. Only the headset follows with a slight delay.
+        CGFloat lag=self.headsetLag+oldAngle-self.angle;
+        CGFloat speed=self.headsetVelocity;
+        for (int i=0;i<4;i++) {
+            speed-=(145*lag+14*speed)*dt/4;
+            lag+=speed*dt/4;
+        }
+        self.headsetLag=MAX(-1.4,MIN(1.4,lag));
+        self.headsetVelocity=speed;
+    } else self.headsetVelocity=self.headsetLag=0;
     NSPoint pointer = NSEvent.mouseLocation;
+    BOOL expressionChanged=[self updateExpression:now delta:dt pointer:pointer reduced:reduced];
     BOOL overShortcut = !self.dragging && !self.menuOpen && [self containsPodcastShortcut:pointer];
     self.panel.ignoresMouseEvents = !self.dragging && !overShortcut && ![self containsStoneAtScreenPoint:pointer] &&
         ![self containsCampLampAtScreenPoint:pointer];
@@ -1345,7 +1509,7 @@ static void DrawWetEdge(NSRect stone, CGFloat strength) {
         self.wetness=1-t*t*(3-2*t);
         if (t>=1) self.lastSplash=0;
     }
-    BOOL animating=oldWetness!=self.wetness || self.dragging || self.activity!=PebblePetActivityNone || !self.body.resting
+    BOOL animating=expressionChanged || oldWetness!=self.wetness || self.dragging || self.activity!=PebblePetActivityNone || !self.body.resting
         || self.skipState.active || self.celebrateUntil>now || oldAngle!=self.angle || oldLift!=self.supportLift || !wasStill
         || fabs(self.stretch-1)>0.0001 || fabs(self.campApproach)>0.05;
     BOOL focusSand=self.focusDeadline && !self.takingFocusBreak && self.focusDeadline.timeIntervalSinceNow>0;
@@ -1356,6 +1520,7 @@ static void DrawWetEdge(NSRect stone, CGFloat strength) {
 }
 - (void)beginDrag {if (self.carryingTrash) return; [self beginDragAtPoint:NSEvent.mouseLocation time:CACurrentMediaTime()];}
 - (void)beginDragAtPoint:(NSPoint)point time:(NSTimeInterval)now {
+    self.releaseUntil=self.blinkStart=self.alert=0;
     self.justWoke=self.activity==PebblePetActivitySleep;
     [self cancelPlay];
     self.dragging=YES;self.moved=NO;self.downMouse=self.lastMouse=point;
@@ -1387,6 +1552,7 @@ static void DrawWetEdge(NSRect stone, CGFloat strength) {
     } else if(!self.moved)[self greet:nil];
     else {
         if(self.skippingEnabled && !NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion && PebblePetShouldSkip(velocity))[self startSkipping:velocity];
+        self.releaseUntil=CACurrentMediaTime()+.32;
         if(self.syncStone)self.syncStone();
     }
     self.justWoke=NO;
