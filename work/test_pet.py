@@ -10,6 +10,42 @@ source=r'''
 #define CHECK(x) do {if(!(x)){NSLog(@"Failed line %d: %s",__LINE__,#x);return 1;}}while(0)
 int main(){@autoreleasepool{
  NSRect visible=NSMakeRect(-1920,30,1920,1050);NSSize size=NSMakeSize(200,210);
+ uint8_t wedge[10000]={0},mirror[10000]={0},flat[10000]={0},roundStone[10000]={0};
+ for(int y=0;y<100;y++)for(int x=0;x<100;x++){
+    if(y<80+x/5) wedge[100*y+x]=mirror[100*y+99-x]=255;
+    if(y>=25 && y<75)flat[100*y+x]=255;
+    if(hypot(x-49.5,y-49.5)<49.5)roundStone[100*y+x]=255;
+ }
+ PetShape a,b,slab,ball;
+ PetMeasureShape(&a,wedge,100,100);PetMeasureShape(&b,mirror,100,100);
+ PetMeasureShape(&slab,flat+2500,100,50);PetMeasureShape(&ball,roundStone,100,100);
+ CHECK(a.rest>0 && a.rest==-b.rest && a.rest<=12 && slab.rest==0);
+ CHECK(fabs(PetSupportAt(&slab,0).foot)<.001);
+ double slabRise=PetSupportAt(&slab,15).lift-PetSupportAt(&slab,0).lift;
+ double ballRise=PetSupportAt(&ball,15).lift-PetSupportAt(&ball,0).lift;
+ CHECK(slabRise>.10 && fabs(ballRise)<.015);
+ PebblePetBody still={NSMakePoint(-900,30),NSZeroPoint,YES},landed=still;
+ PetRoll roll=PetRollStep((PetRoll){0,0},&a,140,(PebblePetBody){NSMakePoint(-900,32),NSMakePoint(0,-520),NO},&landed,visible,.03);
+ CHECK(roll.speed>0);
+ BOOL overshoot=NO;
+ for(int i=0;i<120;i++){
+    roll=PetRollStep(roll,&a,140,still,&landed,visible,1./30);
+    CHECK(fabs(roll.angle)<=PetRollLimit);
+    if(roll.angle>a.rest)overshoot=YES;
+ }
+ CHECK(overshoot && roll.angle==a.rest && roll.speed==0);
+ PebblePetBody moving={still.position,NSMakePoint(200,0),NO},sliding=moving;
+ sliding.position.x+=6;
+ PetRoll rock=PetRollStep((PetRoll){0},&slab,140,moving,&sliding,visible,.03);
+ PetRoll sphere=PetRollStep((PetRoll){0},&ball,140,moving,&sliding,visible,.03);
+ CHECK(rock.angle<sphere.angle && sphere.angle<0);
+ PebblePetBody incoming={NSMakePoint(-201,130),NSMakePoint(500,0),NO};
+ PebblePetBody direct=PebblePetAdvance(incoming,visible,size,.03),glancing=direct;
+ PetRoll centered=PetRollStep((PetRoll){0},&slab,140,incoming,&direct,visible,.03);
+ PetRoll eccentric=PetRollStep((PetRoll){0},&a,140,incoming,&glancing,visible,.03);
+ CHECK(fabs(centered.speed)<.01 && fabs(eccentric.speed)>1 && fabs(glancing.velocity.x)<fabs(direct.velocity.x));
+ PetProjection low=PetShadowAt(0,120),raisedShadow=PetShadowAt(100,120);
+ CHECK(low.opacity==1 && raisedShadow.opacity<low.opacity && raisedShadow.spread>low.spread && PetShadowAt(500,120).opacity==0);
  NSRect bad=NSMakeRect(NAN,INFINITY,200,210),fixed=PebblePetConstrainFrame(bad,visible);
  CHECK(isfinite(fixed.origin.x)&&isfinite(fixed.origin.y));CHECK(NSContainsRect(visible,fixed));
  PebblePetBody body={NSMakePoint(-1000,700),NSMakePoint(900,700),NO};BOOL bounced=NO;

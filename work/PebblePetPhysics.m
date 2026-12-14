@@ -141,3 +141,110 @@ NSRect PebblePetBubbleFrame(NSRect anchor, NSRect visible, NSSize size) {
     if(NSMaxY(frame)>NSMaxY(visible))frame.origin.y=NSMinY(anchor)-size.height-2;
     return PebblePetConstrainFrame(frame,NSInsetRect(visible,4,4));
 }
+
+void PetMeasureShape(PetShape *shape, const uint8_t *alpha, int width, int height) {
+    *shape=(PetShape){.radius=.4};
+    if (!alpha || width<=0 || height<=0 || width>1024 || height>1024) return;
+    // Row endpoints suffice for every extreme of a rotated silhouette.
+    NSPoint edge[2048];
+    int n=0, mass=0;
+    double cx=0,cy=0,unit=1./MAX(width,height);
+    for (int y=0;y<height;y++) {
+        int first=width,last=-1;
+        double py=(height*.5-y-.5)*unit;
+        for (int x=0;x<width;x++) if (alpha[y*width+x]>=128) {
+            first=MIN(x,first);last=x;
+            cx+=(x+.5-width*.5)*unit;cy+=py;mass++;
+        }
+        if (last<0) continue;
+        edge[n++]=NSMakePoint((first+.5-width*.5)*unit,py);
+        edge[n++]=NSMakePoint((last+.5-width*.5)*unit,py);
+    }
+    if (!mass) return;
+    cx/=mass;cy/=mass;
+    double best=DBL_MAX;
+    for (int a=-PetRollLimit;a<=PetRollLimit;a++) {
+        double c=cos(a*M_PI/180),s=sin(a*M_PI/180);
+        double bottom=2,left=2,right=-2,top=-2;
+        PetSupport *p=&shape->samples[a+PetRollLimit];
+        for (int i=0;i<n;i++) {
+            double x=edge[i].x-cx,y=edge[i].y-cy;
+            double u=x*c-y*s,v=x*s+y*c;
+            bottom=MIN(bottom,v);
+            left=MIN(left,u);
+            right=MAX(right,u);
+            top=MAX(top,v);
+        }
+        // Use the centre of a flat support patch instead of its first pixel.
+        double sx=0,sy=0,tx=0,ty=0;
+        int nb=0,nt=0,nl=0,nr=0;
+        for (int i=0;i<n;i++) {
+            double x=edge[i].x-cx,y=edge[i].y-cy;
+            double u=x*c-y*s,v=x*s+y*c;
+            if (v-bottom<unit) {sx+=u;nb++;}
+            if (top-v<unit) {tx+=u;nt++;}
+            if (u-left<unit) {sy+=v;nl++;}
+            if (right-u<unit) {ty+=v;nr++;}
+        }
+        p->foot=sx/nb;p->top=tx/nt;p->left=sy/nl;p->right=ty/nr;
+        // The sprite occupies 85% of the art frame, aligned to its bottom.
+        double pivot=height*unit*(.5/.85-.5);
+        p->lift=-bottom-cx*s-(cy-pivot)*c-pivot-height*.5*unit;
+        // Minimize centre-of-mass height within a face-up resting range.
+        double energy=-bottom+.000055*a*a;
+        if (abs(a)<=12 && energy<best) {
+            best=energy;shape->rest=a;shape->radius=MAX(.15,-bottom);
+        }
+    }
+}
+
+PetSupport PetSupportAt(const PetShape *shape, double angle) {
+    double i=MAX(0,MIN(2*PetRollLimit,angle+PetRollLimit));
+    int lo=(int)i,hi=MIN(lo+1,2*PetRollLimit);
+    PetSupport p=shape->samples[lo];
+    p.lift+=(shape->samples[hi].lift-p.lift)*(i-lo);
+    return p;
+}
+
+PetRoll PetRollStep(PetRoll roll, const PetShape *shape, double diameter,
+                    PebblePetBody before, PebblePetBody *after, NSRect visible, double dt) {
+    dt=MAX(0,MIN(.05,dt));
+    PetSupport p=PetSupportAt(shape,roll.angle);
+    double vx=before.velocity.x,vy=before.resting ? 0 : before.velocity.y-1920*dt;
+    BOOL grounded=after->position.y<=NSMinY(visible)+.1;
+    // Off-centre impacts transfer some rebound into angular motion.
+    if (vx*after->velocity.x<0) {
+        double arm=vx<0?p.left:p.right;
+        after->velocity.x*=1-MIN(.45,fabs(arm));
+        roll.speed+=vx*arm*.64;
+    }
+    if (grounded && vy < -120) {
+        after->velocity.y*=1-MIN(.45,fabs(p.foot));
+        roll.speed+=(-vy)*p.foot*.68-vx*.09;
+    } else if (vy>0 && after->velocity.y<0) {
+        after->velocity.y*=1-MIN(.45,fabs(p.top));
+        roll.speed-=vy*p.top*.64;
+    }
+    double target=grounded || after->resting ? shape->rest : 0;
+    double travel=grounded ? after->position.x-before.position.x : 0;
+    double turn=-travel/MAX(8,diameter*shape->radius)*180/M_PI;
+    roll.speed=MAX(-210,MIN(210,roll.speed));
+    int steps=MAX(1,(int)ceil(dt*120));
+    double h=dt/steps;
+    for (int i=0;i<steps;i++) {
+        roll.speed+=((target-roll.angle)*(grounded?195:38)-roll.speed*(grounded?16:7))*h;
+        roll.angle+=roll.speed*h+turn/steps;
+        if (fabs(roll.angle)>PetRollLimit) {
+            roll.angle=copysign(PetRollLimit,roll.angle);
+            if (roll.speed*roll.angle>0) roll.speed*=-.18;
+        }
+    }
+    if (after->resting && fabs(roll.angle-target)<.04 && fabs(roll.speed)<.5)
+        return (PetRoll){target,0};
+    return roll;
+}
+
+PetProjection PetShadowAt(double lift, double width) {
+    double t=MAX(0,MIN(1,lift/MAX(160,width*2.2)));
+    return (PetProjection){1+.55*t,(1-t)*(1-t)};
+}
