@@ -78,7 +78,10 @@ def build_renderer(work, generated, resources):
                           (adapter / 'depth.glsl').read_text(), 'paper-shadow')
     script = replace_once(script, ' gl_FragColor=vec4(pigment,alpha);',
                           ' float behind=castAlpha*(1.-alpha);\n'
-                          ' gl_FragColor=vec4(mix(pigment,shade,behind/(alpha+behind)),alpha+behind);',
+                          # Only wallpaper layers use premultiplied alpha. Pet pixels and
+                          # badge snapshots still rely on straight RGB.
+                          ' gl_FragColor=scene.w>=0. ? vec4(clamp(pigment,0.,1.)*alpha+shade*behind,alpha+behind)'
+                          ' : vec4(pigment,alpha);',
                           'paper-edge-composite')
     script += ('\nconst pebbleTextures = ' + json.dumps([key for key, _ in texture_pairs])
                + ';\nconst pebbleFamilies = '

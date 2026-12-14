@@ -111,7 +111,7 @@ function renderPebbleWallpaper(stone, atlas, width, height) {
     output.height = height;
     const layer = document.createElement('canvas');
     layer.width = layer.height = Math.min(width, height);
-    const renderer = Mg(layer, atlas);
+    const renderer = Mg(layer, atlas, !window.pebbleConfig.staticPass);
     try {
         drawWallpaper(renderer, stone);
         const context = output.getContext('2d');
@@ -255,7 +255,7 @@ function releasePebblePet() {
 }
 window.pebbleReleasePet = releasePebblePet;
 
-// Same dictionary Mg passes to getContext. A later lookup has to repeat it;
+// Same dictionary the pet renderer passes to getContext. A later lookup has to repeat it;
 // asking again with no attributes is not a reliable way to recover the context.
 const petGLAttrs = {alpha: true, premultipliedAlpha: false, antialias: true, preserveDrawingBuffer: true};
 

@@ -45,9 +45,14 @@
     "after": "rl(),j&&updateDesktopTone(R),k()"
   },
   {
+    "name": "wallpaper-alpha-mode",
+    "before": "function Mg(S,z){const y=S.getContext(\"webgl\",{alpha:!0,premultipliedAlpha:!1,",
+    "after": "function Mg(S,z,associated=false){const y=S.getContext(\"webgl\",{alpha:!0,premultipliedAlpha:associated,"
+  },
+  {
     "name": "native-api",
     "before": "j=Mg(R,ql),rl(),k()",
-    "after": "j=Mg(R,ql),rl(),updateDesktopTone(R),window.pebbleRedraw=()=>{rl();updateDesktopTone(R)},window.pebbleExport=(width,height)=>renderPebbleWallpaper(F,ql,width,height),window.pebblePetFrame=animated=>renderPebblePet(F,ql,animated),window.pebbleFavoritePet=(stone,animated)=>renderFavoritePet(stone,ql,animated),window.pebbleSnapshot=()=>snapshotPebble(F),k()"
+    "after": "j=Mg(R,ql,!window.pebbleConfig.staticPass),rl(),updateDesktopTone(R),window.pebbleRedraw=()=>{rl();updateDesktopTone(R)},window.pebbleExport=(width,height)=>renderPebbleWallpaper(F,ql,width,height),window.pebblePetFrame=animated=>renderPebblePet(F,ql,animated),window.pebbleFavoritePet=(stone,animated)=>renderFavoritePet(stone,ql,animated),window.pebbleSnapshot=()=>snapshotPebble(F),k()"
   },
   {
     "name": "apply-config-history",

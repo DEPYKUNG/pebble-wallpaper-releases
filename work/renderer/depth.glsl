@@ -15,4 +15,4 @@ if (scene.w >= 0. && alpha < 1. && f < 1.65) {
     castAlpha = (.10*nearShadow+.12*softShadow) * (1.-smoothstep(1.4,1.65,f));
 }
 vec3 shade = vec3(.066,.071,.084);
-if (alpha<=0.) {gl_FragColor=vec4(castAlpha>0.?shade:vec3(0.),castAlpha);return;}
+if (alpha<=0.) {gl_FragColor=vec4(shade*castAlpha,castAlpha);return;}
