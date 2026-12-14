@@ -424,7 +424,7 @@ static NSString *const PetEnabledKey=@"DesktopPetEnabled";
         NSPanel *projection=[pet valueForKey:@"groundPanel"];
         CGFloat ground=NSMidY(projection.frame);
         [pet dragToPoint:NSMakePoint(start.x,start.y+92) time:2.3];
-        if (!projection.isVisible || !projection.ignoresMouseEvents || projection.canBecomeKeyWindow ||
+        if (projection.animationBehavior!=NSWindowAnimationBehaviorNone || !projection.isVisible || !projection.ignoresMouseEvents || projection.canBecomeKeyWindow ||
             fabs(NSMidY(projection.frame)-ground)>1 || ground>start.y+30) exit(18);
         [pet setSuspended:YES];
         if (projection.isVisible) exit(18);
@@ -435,13 +435,20 @@ static NSString *const PetEnabledKey=@"DesktopPetEnabled";
         if(!NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion && (!pet.skipping || !pet.interacting))exit(20);
         [pet setSuspended:YES];if(pet.skipping || pet.interacting)exit(20);
         if(!NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion && NSScreen.screens.count){
-            pet.roaming=NO;[pet setSuspended:NO];[pet summon:nil];[pet skip:nil];
+            pet.roaming=NO;[pet setSuspended:NO];[pet summon:nil];
+            NSTimer *idleTimer=[pet valueForKey:@"timer"];
+            double idleInterval=idleTimer.timeInterval;
+            [pet skip:nil];
+            NSTimer *skipTimer=[pet valueForKey:@"timer"];
+            if (idleTimer.valid || !skipTimer.valid || skipTimer.timeInterval>=idleInterval) exit(20);
             double deadline=[NSDate timeIntervalSinceReferenceDate]+9;
             NSPoint initial=pet.panel.frame.origin;NSUInteger peakRipples=0;
             while(pet.interacting && [NSDate timeIntervalSinceReferenceDate]<deadline){
                 [NSRunLoop.mainRunLoop runMode:NSDefaultRunLoopMode beforeDate:[NSDate dateWithTimeIntervalSinceNow:.025]];
                 peakRipples=MAX(peakRipples,pet.effects.rippleCount);
             }
+            NSTimer *restored=[pet valueForKey:@"timer"];
+            if (skipTimer.valid || !restored.valid || fabs(restored.timeInterval-idleInterval)>.00001) exit(20);
             if(pet.interacting || !peakRipples || fabs(initial.x-pet.panel.frame.origin.x)<30 ||
                ![pet.effects.message hasPrefix:@"漂了 "]) {NSLog(@"Live skipping failed: %@ ripples=%lu",pet.effects.message,(unsigned long)peakRipples);exit(20);}
             NSView *liveBubble=pet.effects.bubblePanel.contentView;
@@ -660,24 +667,24 @@ static NSString *const PetEnabledKey=@"DesktopPetEnabled";
         [bubble cacheDisplayInRect:bubble.bounds toBitmapImageRep:bubblePNG];
         NSString *bubblePath=[[self.testPreviewPath stringByDeletingLastPathComponent] stringByAppendingPathComponent:@"pet-bubble-verification.png"];
         if(![[bubblePNG representationUsingType:NSBitmapImageFileTypePNG properties:@{}] writeToFile:bubblePath atomically:YES])exit(20);
-        for(NSUInteger i=0;i<10;i++)[effects addRippleAt:NSMakePoint(NSMidX(visible),NSMinY(visible)+40) color:NSColor.systemTealColor];
+        for(NSUInteger i=0;i<10;i++)[effects addRippleAt:NSMakePoint(NSMidX(visible)+i*8,NSMinY(visible)+40) color:NSColor.systemTealColor];
         NSUInteger expectedRipples=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion?0:6;
         if(effects.rippleCount!=expectedRipples)exit(20);
-        for(NSDictionary *entry in [effects valueForKey:@"ripples"]){
-            NSPanel *panel=entry[@"panel"];
-            if(panel.opaque || !panel.ignoresMouseEvents || !panel.isVisible || panel.canBecomeKeyWindow)exit(20);
-        }
+        NSPanel *ringPanel=[effects valueForKey:@"ripplePanel"];
         if(expectedRipples){
+            if (!ringPanel.isVisible || ringPanel.opaque || !ringPanel.ignoresMouseEvents || ringPanel.canBecomeKeyWindow ||
+                ringPanel.animationBehavior!=NSWindowAnimationBehaviorNone ||
+                ringPanel.contentView.subviews.count!=expectedRipples) exit(20);
             [effects updateAtTime:CACurrentMediaTime()+.25 anchor:anchor visible:visible];
-            NSPanel *ringPanel=[effects valueForKey:@"ripples"][0][@"panel"];
-            NSView *ring=ringPanel.contentView;
+            NSView *ring=ringPanel.contentView.subviews.firstObject;
+            if (fabs(NSMidX(ringPanel.contentView.subviews.lastObject.frame)-NSMidX(ring.frame)-40)>1)exit(20);
             NSBitmapImageRep *rep=[ring bitmapImageRepForCachingDisplayInRect:ring.bounds];
             [ring cacheDisplayInRect:ring.bounds toBitmapImageRep:rep];BOOL painted=NO;
             for(NSInteger y=0;y<rep.pixelsHigh;y++)for(NSInteger x=0;x<rep.pixelsWide;x++)if([rep colorAtX:x y:y].alphaComponent>.02)painted=YES;
             if(!painted)exit(20);
         }
         [effects updateAtTime:CACurrentMediaTime()+40 anchor:anchor visible:visible];
-        if(effects.message || effects.bubblePanel.isVisible || effects.rippleCount)exit(20);
+        if(effects.message || effects.bubblePanel.isVisible || effects.rippleCount || ringPanel.isVisible)exit(20);
         [effects showMessage:@"测试关闭" priority:PebblePetMessageInteraction duration:5];effects.speechEnabled=NO;
         if(effects.message || [effects showMessage:@"不得显示" priority:PebblePetMessageReminder duration:5])exit(20);
         [effects clear];

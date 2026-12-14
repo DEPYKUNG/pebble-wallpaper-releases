@@ -103,6 +103,7 @@ static const CGFloat EpisodeColumnGap = 8;
 @property PebblePetMessagePriority priority;
 @property NSTimeInterval expiry;
 @property NSMutableArray<NSDictionary *> *ripples;
+@property NSPanel *ripplePanel;
 @end
 @implementation PebblePetEffects
 - (instancetype)init {if((self=[super init])){_speechEnabled=YES;_ripples=[NSMutableArray array];}return self;}
@@ -258,21 +259,41 @@ static const CGFloat EpisodeColumnGap = 8;
 
 - (void)addRippleAt:(NSPoint)point color:(NSColor *)color {
     if(NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion)return;
-    while(self.ripples.count>=6){[self.ripples.firstObject[@"panel"] close];[self.ripples removeObjectAtIndex:0];}
-    NSPanel *panel=[self newPanel:NSMakeRect(point.x-56,point.y-18,112,36) title:@"水漂涟漪"];
-    panel.level=NSFloatingWindowLevel;
-    PebblePetRippleView *view=[[PebblePetRippleView alloc] initWithFrame:NSMakeRect(0,0,112,36)];view.color=color ?: NSColor.secondaryLabelColor;
-    panel.contentView=view;[panel orderFrontRegardless];
-    [self.ripples addObject:@{@"panel":panel,@"time":@(CACurrentMediaTime())}];
+    // One short strip per throw, not a window transition at each contact.
+    if (!self.ripplePanel) {
+        // Cover the fastest light stone in either direction during a ring's 0.72 s lifetime.
+        NSRect strip=NSMakeRect(point.x-780,point.y-48,1560,96);
+        for (NSScreen *screen in NSScreen.screens) {
+            if (NSPointInRect(point,screen.frame)) { strip=NSIntersectionRect(strip,screen.frame);break; }
+        }
+        self.ripplePanel=[self newPanel:strip title:@"水漂涟漪"];
+        self.ripplePanel.animationBehavior=NSWindowAnimationBehaviorNone;
+        self.ripplePanel.level=NSFloatingWindowLevel;
+        [self.ripplePanel orderFrontRegardless];
+    }
+    if (self.ripples.count>=6) {
+        [self.ripples.firstObject[@"view"] removeFromSuperview];
+        [self.ripples removeObjectAtIndex:0];
+    }
+    NSPoint center=[self.ripplePanel convertPointFromScreen:point];
+    PebblePetRippleView *view=[[PebblePetRippleView alloc] initWithFrame:NSMakeRect(center.x-56,center.y-18,112,36)];
+    view.color=color ?: NSColor.secondaryLabelColor;
+    [self.ripplePanel.contentView addSubview:view];
+    [self.ripples addObject:@{@"view":view,@"time":@(CACurrentMediaTime())}];
 }
 - (NSUInteger)rippleCount{return self.ripples.count;}
 - (void)updateAtTime:(NSTimeInterval)time anchor:(NSRect)anchor visible:(NSRect)visible {
     if (self.ripples.count) {
-        for(NSDictionary *entry in self.ripples.copy){
-            NSPanel *panel=entry[@"panel"];double age=time-[entry[@"time"] doubleValue];
-            if(age>=.72){[panel close];[self.ripples removeObject:entry];}
-            else {PebblePetRippleView *view=(PebblePetRippleView *)panel.contentView;view.progress=MAX(0,age/.72);view.needsDisplay=YES;}
+        while (self.ripples.count && time-[self.ripples.firstObject[@"time"] doubleValue]>=.72) {
+            [self.ripples.firstObject[@"view"] removeFromSuperview];
+            [self.ripples removeObjectAtIndex:0];
         }
+        for (NSDictionary *entry in self.ripples) {
+            PebblePetRippleView *view=entry[@"view"];
+            view.progress=MAX(0,(time-[entry[@"time"] doubleValue])/.72);
+            view.needsDisplay=YES;
+        }
+        if (!self.ripples.count) { [self.ripplePanel close];self.ripplePanel=nil; }
     }
     if(self.message && self.expiry>time && self.speechEnabled) {
         NSRect frame=PebblePetBubbleFrame(anchor,visible,self.bubblePanel.frame.size);
@@ -336,7 +357,7 @@ static const CGFloat EpisodeColumnGap = 8;
 }
 - (void)clear {
     self.message=nil;self.expiry=0;[self.bubblePanel close];self.bubblePanel=nil;
-    for(NSDictionary *entry in self.ripples)[entry[@"panel"] close];
+    [self.ripplePanel close];self.ripplePanel=nil;
     [self.ripples removeAllObjects];
 }
 - (void)dealloc {[self clear];}

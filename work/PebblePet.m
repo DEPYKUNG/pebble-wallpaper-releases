@@ -206,6 +206,7 @@ typedef NS_ENUM(NSInteger, PebblePetActivity) {
 - (void)recordPodcast:(id)sender;
 - (void)takeNap:(id)sender;
 - (void)tick:(NSTimer *)timer;
+- (void)configureMotionTimer;
 - (void)beginDrag;
 - (void)continueDrag;
 - (void)endDrag;
@@ -555,9 +556,13 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     if (!owner.stoneImage) return;
     NSRect art=[owner artRect];
     NSRect stone=PebbleStoneDrawRect(art);
-    if (!owner.carryingTrash && !owner.groundPanel.isVisible &&
-        (owner.body.resting || NSMinY(owner.panel.frame)<=NSMinY(owner.panel.screen.visibleFrame)+.1)) {
-        DrawGroundShadow([owner stoneContactAtPanelOrigin:NSZeroPoint],NSMidX(stone),NSWidth(stone),0);
+    if (!owner.carryingTrash && !owner.groundPanel.isVisible) {
+        CGFloat lift=owner.skipping ? MAX(0,NSMinY(owner.panel.frame)-owner.skipState.waterline) : 0;
+        if (owner.skipping || owner.body.resting || NSMinY(owner.panel.frame)<=NSMinY(owner.panel.screen.visibleFrame)+.1) {
+            NSPoint foot=[owner stoneContactAtPanelOrigin:NSZeroPoint];
+            if (owner.skipping) foot.y=NSMinY(stone)-lift;
+            DrawGroundShadow(foot,NSMidX(stone),NSWidth(stone),lift);
+        }
     }
 
     NSPoint lights[2];
@@ -933,6 +938,7 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     if (self.activity!=PebblePetActivityNone) [self endActivityAt:CACurrentMediaTime()];
     PebblePetSkip state=self.skipState;state.active=NO;self.skipState=state;
     self.skipEnding=NO;self.finishedSkips=0;[self.effects clear];
+    if (self.timer) [self configureMotionTimer];
 }
 - (BOOL)showUpdateWithAction:(void (^)(void))action {
     if (self.suspended || self.invalidated || !self.stoneImage) return NO;
@@ -1001,6 +1007,8 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     NSRect visible=(self.panel.screen ?: NSScreen.screens.firstObject).visibleFrame;
     self.skipState=PebblePetBeginSkip((PebblePetBody){self.panel.frame.origin,velocity,NO},visible,self.panel.frame.size,self.skipLimit);
     self.body=self.skipState.body;self.nextWander=CACurrentMediaTime()+15;
+    self.lastTick=CACurrentMediaTime();
+    [self configureMotionTimer];
 }
 - (void)skip:(id)sender {
     if(!self.skippingEnabled || self.suspended || !self.stoneImage)return;
@@ -1027,15 +1035,27 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     if (suspended) {[self cancelPlay];self.dragging=NO;self.menuOpen=NO;self.body=(PebblePetBody){self.panel.frame.origin,NSZeroPoint,self.focusDeadline != nil};}
     if (suspended || self.invalidated || !self.stoneImage) {[self.panel orderOut:nil];return;}
     self.lastTick=CACurrentMediaTime();self.nextWander=self.lastTick+8;
-    __weak typeof(self) weakSelf=self;
-    BOOL reduced=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion||NSProcessInfo.processInfo.lowPowerModeEnabled;
     if(NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion && (self.skipState.active || self.skipEnding)){
         [self cancelPlay];NSPoint point=self.panel.frame.origin;point.y=NSMinY((self.panel.screen ?: NSScreen.screens.firstObject).visibleFrame);
         [self.panel setFrameOrigin:point];self.body=(PebblePetBody){point,NSZeroPoint,YES};
     }
-    self.timer=[NSTimer timerWithTimeInterval:reduced?.1:1.0/30 repeats:YES block:^(NSTimer *timer){[weakSelf tick:timer];}];
-    self.timer.tolerance=.006;[NSRunLoop.mainRunLoop addTimer:self.timer forMode:NSRunLoopCommonModes];
+    [self configureMotionTimer];
     [self.panel orderFrontRegardless];[self tick:nil];
+}
+- (void)configureMotionTimer {
+    if (self.suspended || self.invalidated || !self.stoneImage) return;
+    BOOL reduced=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
+    BOOL lowPower=NSProcessInfo.processInfo.lowPowerModeEnabled;
+    double hz=reduced ? 10 : self.skipping ? (lowPower ? 30 : 60) : (lowPower ? 10 : 30);
+    if (self.timer.valid && self.timer.timeInterval==1./hz) {
+        self.timer.tolerance=self.skipping?.001:.006;
+        return;
+    }
+    [self.timer invalidate];
+    __weak typeof(self) weakSelf=self;
+    self.timer=[NSTimer timerWithTimeInterval:1./hz repeats:YES block:^(NSTimer *timer){[weakSelf tick:timer];}];
+    self.timer.tolerance=self.skipping?.001:.006;
+    [NSRunLoop.mainRunLoop addTimer:self.timer forMode:NSRunLoopCommonModes];
 }
 - (BOOL)containsStoneAtScreenPoint:(NSPoint)point {
     if (!self.bitmap) return NO;
@@ -1086,7 +1106,9 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     CGFloat lift=NSMinY(self.panel.frame)-floorY;
     NSRect stone=PebbleStoneDrawRect(self.baseArtRect);
     CGFloat width=NSWidth(stone);
-    if (lift<=.1 || PetShadowAt(lift,width).opacity<.005) {
+    // Normal hops fit in the pet panel's 26 pt bottom inset. Only a high
+    // throw needs a second window before the first contact.
+    if ((self.skipping && lift<=14.5) || lift<=.1 || PetShadowAt(lift,width).opacity<.005) {
         if (self.groundPanel.isVisible) [self.groundPanel orderOut:nil];
         return;
     }
@@ -1101,6 +1123,7 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
         panel.ignoresMouseEvents=YES;panel.hidesOnDeactivate=NO;panel.releasedWhenClosed=NO;
         panel.level=self.panel.level;panel.collectionBehavior=self.panel.collectionBehavior;
         panel.contentView=[[PetGroundView alloc] initWithFrame:(NSRect){NSZeroPoint,frame.size}];
+        panel.animationBehavior=NSWindowAnimationBehaviorNone;
         self.groundPanel=panel;
     }
     PetGroundView *view=(PetGroundView *)self.groundPanel.contentView;
@@ -1113,7 +1136,7 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
 }
 
 - (void)tick:(NSTimer *)timer {
-    double now=CACurrentMediaTime(),dt=MIN(.05,MAX(0,now-self.lastTick));self.lastTick=now;
+    double now=CACurrentMediaTime(),elapsed=MAX(0,now-self.lastTick),dt=MIN(.05,elapsed);self.lastTick=now;
     BOOL reduced=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion||NSProcessInfo.processInfo.lowPowerModeEnabled;
     NSRect visible=(self.panel.screen ?: NSScreen.screens.firstObject).visibleFrame;
     BOOL wasStill=self.body.resting;
@@ -1162,15 +1185,25 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
             self.stretch=1;
             self.petView.needsDisplay=YES;
         } else if(self.skipState.active) {
-            NSUInteger previous=self.skipState.bounces;
-            CGFloat previousX = self.skipState.body.position.x;
-            self.skipState=PebblePetAdvanceSkip(self.skipState,visible,self.panel.frame.size,dt);
-            body=self.skipState.body;
-            self.skipDistance += fabs(body.position.x - previousX);
-            if(self.skipState.bounces>previous) {
-                [self.effects addRippleAt:[self stoneContactAtPanelOrigin:self.skipState.impactPosition] color:self.stoneColor];
+            // Short substeps preserve separate ripple events, even on a late frame.
+            PebblePetSkip skip=self.skipState;
+            CGFloat previousX=skip.body.position.x;
+            double remaining=MIN(.12,elapsed);
+            while (remaining>0 && skip.active) {
+                double step=MIN(1./60,remaining);
+                NSUInteger previous=skip.bounces;
+                skip=PebblePetAdvanceSkip(skip,visible,self.panel.frame.size,step);
+                remaining-=step;
+                if (skip.bounces>previous)
+                    [self.effects addRippleAt:[self stoneContactAtPanelOrigin:skip.impactPosition] color:self.stoneColor];
             }
-            if(!self.skipState.active){self.skipEnding=YES;self.finishedSkips=self.skipState.bounces;}
+            self.skipState=skip;
+            body=skip.body;
+            self.skipDistance+=fabs(body.position.x-previousX);
+            if (!skip.active) {
+                self.skipEnding=YES;self.finishedSkips=skip.bounces;
+                [self configureMotionTimer];
+            }
         } else {
             if(!self.focusDeadline && body.resting && self.roaming && !self.skipEnding && !reduced && now>self.nextWander) {
                 NSUInteger choice=arc4random_uniform(PebblePetActivityHeadphones+1);

@@ -95,6 +95,9 @@ PebblePetSkip PebblePetAdvanceSkip(PebblePetSkip skip, NSRect visible, NSSize si
     const double mass=PebblePetMass(size);
     skip.waterline=NSMinY(visible);
     NSPoint position=skip.body.position, velocity=skip.body.velocity;
+    // Consume the part of a frame left after contact instead of pausing
+    // horizontal travel until the next timer callback.
+    double remaining=0;
     if (skip.sliding) {
         const double drag=12*mass;
         double decay=exp(-drag*dt);
@@ -110,6 +113,7 @@ PebblePetSkip PebblePetAdvanceSkip(PebblePetSkip skip, NSRect visible, NSSize si
         velocity.y-=gravity*flight;
         if (contact<=dt && position.x>=NSMinX(visible) && position.x<=NSMaxX(visible)-size.width) {
             position.y=skip.waterline;
+            remaining=dt-flight;
             skip.impactPosition=position;
             skip.bounces++;
             if (skip.bounces>=skip.limit || fabs(velocity.x)<150) {
@@ -132,6 +136,8 @@ PebblePetSkip PebblePetAdvanceSkip(PebblePetSkip skip, NSRect visible, NSSize si
         velocity.y=MIN(0,velocity.y);
     }
     skip.body=(PebblePetBody){bounded.origin,velocity,!skip.active && bounded.origin.y<=skip.waterline};
+    // Every contact increments bounces and the final one switches to sliding.
+    if (remaining>0 && skip.active) return PebblePetAdvanceSkip(skip,visible,size,remaining);
     return skip;
 }
 NSRect PebblePetBubbleFrame(NSRect anchor, NSRect visible, NSSize size) {
