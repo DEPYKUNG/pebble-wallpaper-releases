@@ -65,6 +65,11 @@ def build_renderer(work, generated, resources):
     texture_pairs = texture_table(script)
     colors = json.loads((adapter / 'colors.json').read_text())
     script = apply_patches(script, json.loads((adapter / 'patches.json').read_text()))
+    # Isolate the mask from stone pigment, even outside the atlas or on faceless seeds.
+    paint = 'vec3 paintedMark(vec3 pigment,vec3 surface,float level,float grit,float dust){'
+    script = replace_once(script, paint, paint + '\n if(eyePass>.5 && eyePass<1.5) pigment=vec3(0.);', 'eye-mask-clear')
+    charcoal = ' vec3 charcoal=vec3(.065,.059,.055);'
+    script = replace_once(script, charcoal, (adapter / 'pet-eyes.glsl').read_text() + '\n' + charcoal, 'eye-mask')
     mark = ' pigment=paintedMark(pigment,surface,level,grit,dust);'
     material = (adapter / 'material.glsl').read_text()
     script = replace_once(script, mark, material + '\n' + mark, 'surface-light')

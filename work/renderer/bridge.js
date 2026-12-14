@@ -298,20 +298,49 @@ function ensurePetScratch(atlas) {
 
 // Find a broad view rather than assuming yaw=0 faces the camera. This preserves
 // the original shape, including stones that are naturally long and narrow.
-function renderFavoritePet(stone, atlas) {
+function renderFavoritePet(stone, atlas, animated) {
     const previous = window.pebbleRestoring;
     window.pebbleRestoring = stone;
     window.pebblePetFaces = stone.faces;
     try {
         const shape = Bg({family:"mixed", grain:.3, shading:.52, thickness:.48});
-        return renderPebblePet({...shape, ...stone}, atlas);
+        return renderPebblePet({...shape, ...stone}, atlas, animated);
     } finally {
         window.pebbleRestoring = previous;
         delete window.pebblePetFaces;
     }
 }
 
-function renderPebblePet(stone, atlas) {
+// Fit each projected mark once. Coordinates are in the uncropped WebGL
+// framebuffer (bottom left origin). Covariance preserves side-view skew.
+function projectedEyes(gl, size) {
+    const pixels = new Uint8Array(size * size * 4);
+    gl.readPixels(0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, pixels);
+    const marks = [[], []];
+    let dots = false;
+    for (let i = 0; i < pixels.length; i += 4) {
+        if (pixels[i] < 128 && pixels[i + 1] < 128) continue;
+        const side = pixels[i] >= 128 ? 0 : 1;
+        marks[side].push(i / 4);
+        dots = pixels[i + 2] >= 128;
+    }
+    if (marks.some(mark => mark.length < 16)) return null;
+    const eyes = marks.map(mark => {
+        let x=0, y=0, xx=0, xy=0, yy=0;
+        for (const index of mark) {
+            const u=index%size+.5, v=Math.floor(index/size)+.5;
+            x+=u; y+=v; xx+=u*u; xy+=u*v; yy+=v*v;
+        }
+        const n=mark.length;
+        x/=n; y/=n;
+        const rx=2*Math.sqrt(xx/n-x*x), shear=4*(xy/n-x*y)/rx;
+        return [x,y,rx,2*Math.sqrt(yy/n-y*y-shear*shear/4),shear];
+    });
+    if (eyes.some(e => !e.every(Number.isFinite) || e[2]<1.5 || e[3]<1.5)) return null;
+    return {eyes, dots};
+}
+
+function renderPebblePet(stone, atlas, animated = false) {
     const scratch = ensurePetScratch(atlas);
     const {probe, readback, layer} = scratch;
     const context = readback.getContext('2d', {willReadFrequently: true});
@@ -330,8 +359,14 @@ function renderPebblePet(stone, atlas) {
                 if (candidate > score) {score = candidate; best = {yaw, pitch};}
             }
         }
-        scratch.layerRenderer.draw({...stone, ...best});
-        return layer.toDataURL('image/png').split(',')[1];
+        let face = null;
+        if (animated && pebbleFaces() !== 'off' && scratch.atlasReady) {
+            scratch.layerRenderer.draw({...stone, ...best, eyePass:1});
+            face = projectedEyes(scratch.layerGL, layer.width);
+        }
+        scratch.layerRenderer.draw({...stone, ...best, eyePass:face ? 2 : 0});
+        const png = layer.toDataURL('image/png').split(',')[1];
+        return animated ? {png, face} : png;
     } finally {
         // An incomplete atlas would bake an empty texture into the cached program.
         if (!scratch.atlasReady && petScratch === scratch) {
