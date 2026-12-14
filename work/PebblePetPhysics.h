@@ -21,10 +21,10 @@ FOUNDATION_EXPORT PebblePetSkip PebblePetAdvanceSkip(PebblePetSkip skip, NSRect 
 FOUNDATION_EXPORT NSRect PebblePetBubbleFrame(NSRect anchor, NSRect visible, NSSize size);
 
 // Distances are fractions of the cropped sprite's longest side, angles in degrees.
-enum { PetRollLimit=20 };
-typedef struct { double lift, foot, left, right, top; } PetSupport;
+enum { PetRollLimit=20, PetStepsPerDegree=2, PetSampleLimit=PetRollLimit*PetStepsPerDegree };
+typedef struct { double lift, foot, left, right, top, patchCenter, patchWidth, pivotX, pivotY, baseline; } PetSupport;
 typedef struct {
-    PetSupport samples[2*PetRollLimit+1];
+    PetSupport samples[2*PetSampleLimit+1];
     double rest, radius;
 } PetShape;
 typedef struct { double angle, speed; } PetRoll;

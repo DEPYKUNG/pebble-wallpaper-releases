@@ -110,6 +110,18 @@ static NSRange PebbleHeadphoneSpan(NSBitmapImageRep *bitmap, CGFloat fraction) {
     return last > first ? NSMakeRange(first, last - first) : NSMakeRange(0, 0);
 }
 
+// Fit the cushions to a band of the silhouette rather than one row.
+static NSRange PetEarFit(NSBitmapImageRep *bitmap) {
+    CGFloat left=0,right=0,total=0;
+    for (int i=-2;i<=2;i++) {
+        NSRange span=PebbleHeadphoneSpan(bitmap,.34+i*.055);
+        if (!span.length) continue;
+        CGFloat weight=3-abs(i);
+        left+=span.location*weight;right+=NSMaxRange(span)*weight;total+=weight;
+    }
+    return total ? NSMakeRange(lround(left/total),lround((right-left)/total)) : NSMakeRange(0,0);
+}
+
 static BOOL PebbleOpaqueBounds(NSBitmapImageRep *source, NSInteger *minX, NSInteger *minY, NSInteger *maxX, NSInteger *maxY) {
     const uint8_t *bytes = NULL;
     int width, height, bpr, stride, offset;
@@ -322,12 +334,14 @@ static NSRect PetOutingFrame(PebblePetActivity activity, NSRect art, NSRect boun
         if (headphoneSpan.length && pixelsWide > 0) {
             center=NSMinX(art)+(headphoneSpan.location+NSMaxRange(headphoneSpan))*.5/pixelsWide*NSWidth(art);
             CGFloat span=headphoneSpan.length*NSWidth(art)/pixelsWide;
-            scale=MAX(.46,MIN(2.8,span/39));
+            // Place each pad slightly inside its edge. Cap inset on wide stones.
+            CGFloat inset=MIN(4.,span*.055);
+            scale=MAX(.46,MIN(2.8,(span-2*inset)/42));
         }
         x=center-28*scale;
         y=NSMinY(art)+NSHeight(art)*.66-17*scale;
         // Keep the ear pads round. Only the arch changes with crown height.
-        CGFloat rise=MAX(12*scale,NSHeight(art)*.34+4*scale);
+        CGFloat rise=MAX(12*scale,NSHeight(art)*.34+2.6*scale);
         return NSMakeRect(x,y,56*scale,21*scale+rise);
     }
     return NSMakeRect(x,y,56*scale,51*scale);
@@ -351,8 +365,8 @@ static CGPathRef CreatePetHeadband(NSRect frame, CGFloat offset) {
 
 static NSRect PetMicrophoneFrame(NSRect art, NSRect bounds) {
     CGFloat scale=MAX(.92,MIN(1.30,NSWidth(bounds)/204.0));
-    CGFloat right=MIN(NSMaxX(bounds)-4,NSMaxX(art)+22);
-    return NSMakeRect(right-38*scale,NSMinY(art)-4,38*scale,53*scale);
+    CGFloat right=MIN(NSMaxX(bounds)-6,NSMaxX(PebbleStoneDrawRect(art))+28*scale);
+    return NSMakeRect(right-38*scale,NSMinY(art)-3*scale,38*scale,53*scale);
 }
 
 static NSPoint LampCenter(NSRect frame) {
@@ -374,12 +388,13 @@ static void PetRadialLight(NSPoint center, CGFloat rx, CGFloat ry, NSColor *colo
     [NSGraphicsContext restoreGraphicsState];
 }
 
-static void DrawGroundShadow(NSPoint foot, CGFloat mid, CGFloat width, CGFloat lift) {
+static void DrawGroundShadow(NSPoint foot, CGFloat mid, CGFloat width, CGFloat lift, CGFloat patch) {
     PetProjection shadow=PetShadowAt(lift,width);
     CGFloat weight=shadow.opacity;
     PetRadialLight(NSMakePoint(.4*mid+.6*foot.x,foot.y),width*.48*shadow.spread,
                    MAX(3,width*.066)*shadow.spread,[NSColor colorWithWhite:.06 alpha:.19*weight]);
-    PetRadialLight(foot,width*.26*shadow.spread,MAX(2,width*.033)*shadow.spread,
+    CGFloat contact=patch>0 ? MAX(width*.14,MIN(width*.52,.62*patch+width*.08)) : width*.26;
+    PetRadialLight(foot,contact*shadow.spread,MAX(2,width*.027)*shadow.spread,
                    [NSColor colorWithWhite:.04 alpha:.33*weight*weight*MAX(0,1-lift/32)]);
 }
 
@@ -390,7 +405,7 @@ static void DrawGroundShadow(NSPoint foot, CGFloat mid, CGFloat width, CGFloat l
 - (BOOL)isOpaque { return NO; }
 - (void)drawRect:(NSRect)dirty {
     CGFloat mid=self.midpoint;
-    DrawGroundShadow(NSMakePoint(mid+self.offset,NSMidY(self.bounds)),mid,self.width,self.lift);
+    DrawGroundShadow(NSMakePoint(mid+self.offset,NSMidY(self.bounds)),mid,self.width,self.lift,0);
 }
 @end
 
@@ -574,7 +589,7 @@ static void DrawHeadsetShadow(NSRect frame, CGFloat offset) {
     }
     CGPathRelease(band);
     for (int i=0;i<2;i++)
-        PetRadialLight(NSMakePoint(7+42*i,17),11*pad,14*pad,[NSColor colorWithWhite:.03 alpha:.52]);
+        PetRadialLight(NSMakePoint(7+42*i+(i?-1.6:1.6)*pad,17),9*pad,12*pad,[NSColor colorWithWhite:.03 alpha:.60]);
     CGContextRestoreGState(ctx);
 }
 
@@ -647,7 +662,14 @@ static void DrawPetEyes(PebblePetController *owner, NSRect stone) {
         if (owner.skipping || owner.body.resting || NSMinY(owner.panel.frame)<=NSMinY(owner.panel.screen.visibleFrame)+.1) {
             NSPoint foot=[owner stoneContactAtPanelOrigin:NSZeroPoint];
             if (owner.skipping) foot.y=NSMinY(stone)-lift;
-            DrawGroundShadow(foot,NSMidX(stone),NSWidth(stone),lift);
+            CGFloat patch=0;
+            if (!owner.skipping && owner.shapeData) {
+                PetSupport support=PetSupportAt(owner.shapeData.bytes,owner.angle);
+                CGFloat diameter=MAX(NSWidth(stone),NSHeight(stone));
+                patch=support.patchWidth*diameter;
+                foot.x=NSMidX(art)+support.patchCenter*diameter;
+            }
+            DrawGroundShadow(foot,NSMidX(stone),NSWidth(stone),lift,patch);
         }
     }
 
@@ -716,7 +738,7 @@ static void DrawPetEyes(PebblePetController *owner, NSRect stone) {
             DrawFocusHourglass(owner.hourglassFrame,fraction);
         }
     } else if (owner.activity==PebblePetActivityPodcast) {
-        NSRect mic=PetMicrophoneFrame(art,self.bounds);
+        NSRect mic=owner.podcastShortcutFrame;
         [PebblePodcastMicrophone() drawInRect:mic fromRect:NSZeroRect
                                    operation:NSCompositingOperationSourceOver fraction:1];
     } else if (owner.activity==PebblePetActivitySleep) {
@@ -911,7 +933,7 @@ static void DrawPetEyes(PebblePetController *owner, NSRect stone) {
     self.lastSplash=0;self.wetness=0;
     self.rollSpeed=0;
     self.supportLift=0;
-    self.headphoneSpan = PebbleHeadphoneSpan(self.bitmap,.34);
+    self.headphoneSpan = PetEarFit(self.bitmap);
     self.crownSpan = PebbleHeadphoneSpan(self.bitmap,.04);
     self.stoneImage=[[NSImage alloc] initWithCGImage:cropped size:NSMakeSize(CGImageGetWidth(cropped)/2.0,CGImageGetHeight(cropped)/2.0)];
     CGImageRelease(cropped);
@@ -967,7 +989,7 @@ static void DrawPetEyes(PebblePetController *owner, NSRect stone) {
 
 - (NSRect)podcastShortcutFrame {
     if (self.activity == PebblePetActivityPodcast)
-        return PetMicrophoneFrame(self.artRect,self.petView.bounds);
+        return PetMicrophoneFrame(self.baseArtRect,self.petView.bounds);
     if (self.activity == PebblePetActivityHeadphones)
         return PetOutingFrame(self.activity,self.artRect,self.petView.bounds,self.headphoneSpan,self.bitmap.pixelsWide);
     return NSZeroRect;
@@ -1267,9 +1289,9 @@ static void DrawPetEyes(PebblePetController *owner, NSRect stone) {
 
 - (NSRect)hourglassFrame {
     CGFloat scale=MAX(.75,MIN(1.05,NSWidth(self.petView.bounds)/156));
-    NSRect stone=PebbleStoneDrawRect(self.artRect);
+    NSRect stone=PebbleStoneDrawRect(self.baseArtRect);
     CGFloat width=28*scale;
-    return NSMakeRect(MIN(NSMaxX(self.petView.bounds)-width-4,NSMaxX(stone)+4),
+    return NSMakeRect(MIN(NSMaxX(self.petView.bounds)-width-6,NSMaxX(stone)+2),
                       NSMinY(stone)-2,width,41*scale);
 }
 
@@ -1383,7 +1405,11 @@ static void DrawPetEyes(PebblePetController *owner, NSRect stone) {
                 case PebblePetActivityCook: pose=MAX(0,sin(elapsed*4))*4;break;
                 default: break;
             }
+            const PetShape *shape=self.shapeData.bytes;
+            if (shape && self.activity!=PebblePetActivitySleep) pose+=shape->rest*.5;
             self.angle=reduced?0:self.angle+(pose-self.angle)*MIN(1,dt*6);
+            NSRect stone=PebbleStoneDrawRect(self.baseArtRect);
+            self.supportLift=shape && !reduced ? PetSupportAt(shape,self.angle).lift*MAX(NSWidth(stone),NSHeight(stone)) : 0;
             self.stretch=1;
             self.petView.needsDisplay=YES;
         } else if(self.skipState.active) {

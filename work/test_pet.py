@@ -21,6 +21,21 @@ int main(){@autoreleasepool{
  PetMeasureShape(&slab,flat+2500,100,50);PetMeasureShape(&ball,roundStone,100,100);
  CHECK(a.rest>0 && a.rest==-b.rest && a.rest<=12 && slab.rest==0);
  CHECK(fabs(PetSupportAt(&slab,0).foot)<.001);
+ CHECK(PetSupportAt(&slab,0).patchWidth>.95);
+ CHECK(PetSupportAt(&ball,0).patchWidth<.4);
+ for(int i=-80;i<=80;i++){
+    double t=i*.25;
+    PetSupport l=PetSupportAt(&a,t),r=PetSupportAt(&b,-t);
+    CHECK(fabs(l.patchCenter+r.patchCenter)<1e-7);
+    CHECK(fabs(l.patchWidth-r.patchWidth)<1e-7);
+    CHECK(fabs(l.lift-r.lift)<1e-7);
+    double bottom=2;
+    for(int x=0;x<100;x++){
+        double y=(50-(79+x/5)-.5)/100.-(.5/.85-.5);
+        bottom=MIN(bottom,(x-49.5)/100.*sin(t*M_PI/180)+y*cos(t*M_PI/180));
+    }
+    CHECK(fabs(bottom+l.lift+.5/.85)<.001);
+ }
  double slabRise=PetSupportAt(&slab,15).lift-PetSupportAt(&slab,0).lift;
  double ballRise=PetSupportAt(&ball,15).lift-PetSupportAt(&ball,0).lift;
  CHECK(slabRise>.10 && fabs(ballRise)<.015);
