@@ -25,13 +25,32 @@ function drawWallpaper(renderer, stone) {
     const now = new Date();
     const hour = now.getHours()+now.getMinutes()/60;
     const scene = [...paperLighting(hour), polishFor(stone)];
-    renderer.draw({...stone, scene});
+    renderer.draw({...stone, scene, gentle:window.pebbleConfig.motion === 1});
 }
 
 // Integrate angular speed with exponential damping. Phase modulation is
 // periodic, so it does not change the duration of a full turn.
 const spinSpeeds = new WeakMap();
+const rocking = new WeakMap();
 function wallpaperSpin(stone, redraw, rate, step, period) {
+    const mode = window.pebbleConfig.motion;
+    if (mode !== 2) spinSpeeds.delete(stone);
+    if (mode !== 1) rocking.delete(stone);
+    // Still mode refreshes only local daylight, never the pose.
+    if (mode === 0) return setInterval(redraw, 60000);
+    if (mode === 1) {
+        let last = performance.now();
+        const state = rocking.get(stone) ?? {center:stone.yaw, elapsed:0};
+        rocking.set(stone,state);
+        return setInterval(() => {
+            const now = performance.now();
+            state.elapsed = (state.elapsed + Math.min(250,now-last)) % 60000;
+            last = now;
+            const offset = Math.PI/30 * Math.sin(2*Math.PI*state.elapsed/60000);
+            stone.yaw = (state.center + offset) % (2*Math.PI);
+            redraw();
+        }, 200);
+    }
     let last = performance.now(), speed = spinSpeeds.get(stone) ?? 0;
     const interval = Math.max(50,100/rate);
     return setInterval(() => {

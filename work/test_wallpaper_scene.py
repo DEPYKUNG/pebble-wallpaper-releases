@@ -35,6 +35,24 @@ assert(!("scene" in sample));
 let clock=0, tick, period;
 const performance={now:()=>clock};
 function setInterval(fn,ms){tick=fn;period=ms;return 1;}
+const still={yaw:.7};
+window.pebbleConfig.motion=0;
+let frames=0;
+wallpaperSpin(still,()=>frames++,1,Math.PI/15,240);
+assert.equal(period,60000);
+clock+=period;tick();
+assert.equal(frames,1);assert.equal(still.yaw,.7);
+window.pebbleConfig.motion=1;
+wallpaperSpin(still,()=>{},2,Math.PI/15,240);
+for(let i=1;i<=300;i++){
+    clock+=period;tick();
+    assert(Math.abs(still.yaw-.7)<=Math.PI/30+1e-9);
+    if(i===75) assert(Math.abs(still.yaw-.7-Math.PI/30)<1e-9);
+    if(i===140)wallpaperSpin(still,()=>{},.5,Math.PI/15,240);
+}
+assert.equal(still.yaw,.7);
+clock+=3600000;tick();assert(Math.abs(still.yaw-.7)<.003);
+window.pebbleConfig.motion=2;
 const moving={yaw:0};
 wallpaperSpin(moving,()=>{},1,Math.PI/15,240);
 for(let i=0;i<25;i++){clock+=period;tick();}

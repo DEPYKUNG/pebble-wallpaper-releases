@@ -14,5 +14,6 @@ if (scene.w >= 0.) {
     float reflection = smoothstep(mix(.63,.945,gloss), 1., spec);
     float grain = mix(.86 + .24 * grit, 1., gloss);
     float strength = (.045 + .155 * gloss) * (.87 + .15 * scene.y);
+    strength *= mix(1., .6, gentle);
     pigment += (1.-pigment) * reflection * grain * strength;
 }

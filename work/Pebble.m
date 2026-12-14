@@ -10,7 +10,16 @@ static NSMenu *AddSubmenu(NSMenu *menu, NSString *title) {
 
 - (void)applicationDidFinishLaunching:(NSNotification *)notification {
     NSUserDefaults *defaults = NSUserDefaults.standardUserDefaults;
-    self.paused = [defaults boolForKey:PausedPreference];
+    NSNumber *savedMotion = [defaults objectForKey:@"WallpaperMotion"];
+    BOOL still = [defaults boolForKey:PausedPreference] || [defaults stringForKey:StaticWallpaperPathKey];
+    self.wallpaperMotion = still ? 0 : ([@[@0,@1,@2] containsObject:savedMotion] ? savedMotion.integerValue : 1);
+    // Migrate the legacy static and paused modes only on a normal launch.
+    // Preserve image files and the system wallpaper restoration metadata.
+    if (still && !self.testPreviewPath && !self.shotPath && !self.settingsPreview && !self.petPreview) {
+        [defaults setInteger:0 forKey:@"WallpaperMotion"];
+        [defaults removeObjectForKey:PausedPreference];
+        [defaults removeObjectForKey:StaticWallpaperPathKey];
+    }
     id oldHistory = [defaults objectForKey:PebbleHistoryKey], oldFavorites = [defaults objectForKey:PebbleFavoritesKey];
     self.pebbleHistory = [PebbleNormalizeHistories(oldHistory, self.stoneTextures) mutableCopy];
     self.favorites = [PebbleNormalizeFavorites(oldFavorites, self.stoneTextures) mutableCopy];
@@ -49,15 +58,19 @@ static NSMenu *AddSubmenu(NSMenu *menu, NSString *title) {
     [menu addItem:NSMenuItem.separatorItem];
 
     NSMenu *mode = AddSubmenu(menu, @"显示模式");
-    self.dynamicModeItem = [self addItem:@"动态壁纸" action:@selector(resumeDynamicWallpaper:) toMenu:mode];
-    self.staticModeItem = [self addItem:@"静态壁纸（主屏幕 → 所有屏幕）" action:@selector(setStaticWallpaper:) toMenu:mode];
+    NSMutableArray *items = [NSMutableArray array];
+    for (NSString *title in @[@"静谧", @"舒缓", @"旋转"]) {
+        NSMenuItem *item = [self addItem:title action:@selector(selectWallpaperMotion:) toMenu:mode];
+        item.tag = items.count;
+        [items addObject:item];
+    }
+    self.motionItems = items;
+    [mode addItem:NSMenuItem.separatorItem];
     self.petOnlyModeItem = [self addItem:@"仅桌宠" action:@selector(enablePetOnlyMode:) toMenu:mode];
 
     NSMenu *wallpaper = AddSubmenu(menu, @"壁纸选项");
     [self addChoiceMenusTo:wallpaper];
     [self addMotionMenusTo:wallpaper];
-    self.pauseItem = [self addItem:@"旋转开关" action:@selector(togglePause:) toMenu:wallpaper];
-    self.pauseItem.state = !self.paused;
     NSMenuItem *smart = [self addItem:@"智能暂停" action:@selector(toggleSmartPause:) toMenu:wallpaper];
     smart.state = ![NSUserDefaults.standardUserDefaults boolForKey:SmartPauseDisabledKey];
     self.exportMenu = AddSubmenu(wallpaper, @"导出静态壁纸");

@@ -228,7 +228,9 @@
         count:PebbleColorCount selected:self.palette action:@selector(selectPalette:)];
     self.facePopUp = [self popUpWithKeys:PebbleFaceKeys labels:PebbleFaceLabels
         count:PebbleFaceCount selected:self.face action:@selector(selectFace:)];
-    self.rotationSwitch = [self switchOn:!self.paused action:@selector(togglePause:)];
+    self.motionPicker = [NSSegmentedControl segmentedControlWithLabels:[self.motionItems valueForKey:@"title"]
+        trackingMode:NSSegmentSwitchTrackingSelectOne target:self action:@selector(selectWallpaperMotion:)];
+    self.motionPicker.accessibilityLabel = @"壁纸动效";
 
     NSView *stone = [self cardWithRows:@[
         [self rowWithSymbol:@"repeat" title:@"换一颗鹅卵石"
@@ -265,15 +267,14 @@
     }
     [self syncMotionControls];
     NSView *motion = [self cardWithRows:@[
+        [self rowWithSymbol:@"rotate-cw" title:@"壁纸动效" subtitle:@"仅光照变化、轻摆或完整旋转" control:self.motionPicker],
         [self rowWithSymbol:@"compass-drawing" title:@"倾斜角度"
                    subtitle:@"0° 使用原始角度" control:tiltControl],
         [self rowWithSymbol:@"gauge" title:@"旋转速度" subtitle:nil control:self.speedPicker],
-        [self rowWithSymbol:@"rotate-cw" title:@"旋转"
-                   subtitle:nil control:self.rotationSwitch],
     ]];
     return [self paneWithCards:@[[self backgroundPicker],
         [self settingsGroup:@"鹅卵石" containing:stone],
-        [self settingsGroup:@"旋转与倾斜" containing:motion]]];
+        [self settingsGroup:@"动效与倾斜" containing:motion]]];
 }
 
 // The number is the seed, so the card is literally generated from its own
@@ -348,7 +349,7 @@
     [self selectChoice:self.texture inPopUp:self.texturePopUp];
     [self selectChoice:self.palette inPopUp:self.palettePopUp];
     [self selectChoice:self.face inPopUp:self.facePopUp];
-    self.rotationSwitch.state = self.paused ? NSControlStateValueOff : NSControlStateValueOn;
+    [self syncMotionControls];
 }
 
 - (void)settingsWillClose:(NSNotification *)notification {
@@ -648,7 +649,7 @@ static NSURL *FavoriteQuoteEpisode(id entry) {
     target.target = self; target.action = @selector(selectFavoriteDisplay:); target.accessibilityLabel = @"收藏操作的目标屏幕";
     BOOL available = !self.staticWallpaperMode && PebbleTargetDisplays(self.connectedDisplayIdentifiers, self.favoriteDisplay, NO).count;
     NSButton *saveButton = [self actionButton:@"收藏" action:@selector(saveFavorite:)]; saveButton.enabled = available;
-    NSString *hint = self.staticWallpaperMode ? @"恢复动态壁纸后，可收藏和应用石头" : @"收藏所选屏幕；选择所有屏幕时收藏主屏幕";
+    NSString *hint = self.staticWallpaperMode ? @"重新选择壁纸动效后，可收藏和应用石头" : @"收藏所选屏幕；选择所有屏幕时收藏主屏幕";
     NSView *save = [self rowWithSymbol:@"heart" title:@"收藏当前石头" subtitle:hint control:saveButton];
     NSView *scope = [self rowWithSymbol:nil title:@"目标屏幕" subtitle:@"设为当前仅影响这里选择的屏幕" control:target];
     NSMutableArray *rows = [NSMutableArray array];

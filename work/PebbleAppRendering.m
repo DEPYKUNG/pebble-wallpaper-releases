@@ -125,8 +125,7 @@
     BOOL staticMode = !self.testPreviewPath && staticPath &&
                       [NSFileManager.defaultManager fileExistsAtPath:staticPath];
     self.staticWallpaperMode = staticMode;
-    self.dynamicModeItem.state = !staticMode && !self.petOnlyMode;
-    self.staticModeItem.state = staticMode;
+    [self syncMotionControls];
     self.petOnlyModeItem.state = self.petOnlyMode;
     for (NSMenuItem *item in self.statusItem.menu.itemArray) {
         if (item.submenu == self.petOnlyModeItem.menu) {
@@ -344,17 +343,6 @@
         self.paused ? @"true" : @"false",
         (self.staticWallpaperMode || self.petOnlyMode) ? @"true" : @"false", self.smartPauseScript];
     [self performWallpaperScript:script inWeb:web reportErrors:NO completion:nil];
-}
-
-- (void)togglePause:(id)sender {
-    // The switch has already flipped by the time it calls us; the menu item has not.
-    self.paused = [sender isKindOfClass:NSSwitch.class] ?
-        ((NSSwitch *)sender).state == NSControlStateValueOff : !self.paused;
-    [NSUserDefaults.standardUserDefaults setBool:self.paused forKey:PausedPreference];
-    self.pauseItem.state = self.paused ? NSControlStateValueOff : NSControlStateValueOn;
-    [self syncSettingsControls];
-    [self syncRendererStartupScripts];
-    [self forEachRenderer:^(WKWebView *web) { [self applyPauseTo:web]; }];
 }
 
 - (void)webView:(WKWebView *)web decidePolicyForNavigationAction:(WKNavigationAction *)action
