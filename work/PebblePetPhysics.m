@@ -169,24 +169,35 @@ void PetMeasureShape(PetShape *shape, const uint8_t *alpha, int width, int heigh
     if (!mass) return;
     cx/=mass;cy/=mass;
     double best=DBL_MAX;
-    for (int a=-PetRollLimit;a<=PetRollLimit;a++) {
+    for (int step=-PetSampleLimit;step<=PetSampleLimit;step++) {
+        double a=(double)step/PetStepsPerDegree;
         double c=cos(a*M_PI/180),s=sin(a*M_PI/180);
         double bottom=2,left=2,right=-2,top=-2;
-        PetSupport *p=&shape->samples[a+PetRollLimit];
+        PetSupport *p=&shape->samples[step+PetSampleLimit];
         for (int i=0;i<n;i++) {
             double x=edge[i].x-cx,y=edge[i].y-cy;
             double u=x*c-y*s,v=x*s+y*c;
-            bottom=MIN(bottom,v);
+            if (v<bottom) {
+                bottom=v;
+                p->pivotX=edge[i].x;
+                p->pivotY=edge[i].y;
+            }
             left=MIN(left,u);
             right=MAX(right,u);
             top=MAX(top,v);
         }
         // Use the centre of a flat support patch instead of its first pixel.
         double sx=0,sy=0,tx=0,ty=0;
+        double patchLeft=2,patchRight=-2;
         int nb=0,nt=0,nl=0,nr=0;
         for (int i=0;i<n;i++) {
             double x=edge[i].x-cx,y=edge[i].y-cy;
             double u=x*c-y*s,v=x*s+y*c;
+            // A narrow band around the floor for soft contact, independent
+            // of the exact lowest pixel used for collision impulses.
+            if (v-bottom<=MAX(unit,.018)) {
+                patchLeft=MIN(patchLeft,u);patchRight=MAX(patchRight,u);
+            }
             if (v-bottom<unit) {sx+=u;nb++;}
             if (top-v<unit) {tx+=u;nt++;}
             if (u-left<unit) {sy+=v;nl++;}
@@ -195,20 +206,33 @@ void PetMeasureShape(PetShape *shape, const uint8_t *alpha, int width, int heigh
         p->foot=sx/nb;p->top=tx/nt;p->left=sy/nl;p->right=ty/nr;
         // The sprite occupies 85% of the art frame, aligned to its bottom.
         double pivot=height*unit*(.5/.85-.5);
+        p->pivotY-=pivot;
+        p->baseline=pivot+height*.5*unit;
+        p->patchCenter=(patchLeft+patchRight)*.5+cx*c-(cy-pivot)*s;
+        p->patchWidth=patchRight-patchLeft;
         p->lift=-bottom-cx*s-(cy-pivot)*c-pivot-height*.5*unit;
         // Minimize centre-of-mass height within a face-up resting range.
-        double energy=-bottom+.000055*a*a;
-        if (abs(a)<=12 && energy<best) {
+        double imbalance=MAX(0,MAX(patchLeft,-patchRight));
+        double energy=-bottom+.000055*a*a+.035*imbalance-.005*p->patchWidth;
+        if (fabs(a)<=12 && energy<best) {
             best=energy;shape->rest=a;shape->radius=MAX(.15,-bottom);
         }
     }
 }
 
 PetSupport PetSupportAt(const PetShape *shape, double angle) {
-    double i=MAX(0,MIN(2*PetRollLimit,angle+PetRollLimit));
-    int lo=(int)i,hi=MIN(lo+1,2*PetRollLimit);
+    double i=MAX(0,MIN(2*PetSampleLimit,angle*PetStepsPerDegree+PetSampleLimit));
+    int lo=(int)i,hi=MIN(lo+1,2*PetSampleLimit);
     PetSupport p=shape->samples[lo];
-    p.lift+=(shape->samples[hi].lift-p.lift)*(i-lo);
+    if (i>lo) {
+        // Rotating the two candidate feet avoids a false lift where the
+        // supporting corner changes between adjacent samples.
+        PetSupport q=shape->samples[hi];
+        double s=sin(angle*M_PI/180),c=cos(angle*M_PI/180);
+        p.lift=-MIN(p.pivotX*s+p.pivotY*c,q.pivotX*s+q.pivotY*c)-p.baseline;
+    }
+    p.patchCenter+=(shape->samples[hi].patchCenter-p.patchCenter)*(i-lo);
+    p.patchWidth+=(shape->samples[hi].patchWidth-p.patchWidth)*(i-lo);
     return p;
 }
 
@@ -234,11 +258,12 @@ PetRoll PetRollStep(PetRoll roll, const PetShape *shape, double diameter,
     double target=grounded || after->resting ? shape->rest : 0;
     double travel=grounded ? after->position.x-before.position.x : 0;
     double turn=-travel/MAX(8,diameter*shape->radius)*180/M_PI;
+    double damping=grounded ? 16+6*MIN(1,p.patchWidth) : 7;
     roll.speed=MAX(-210,MIN(210,roll.speed));
     int steps=MAX(1,(int)ceil(dt*120));
     double h=dt/steps;
     for (int i=0;i<steps;i++) {
-        roll.speed+=((target-roll.angle)*(grounded?195:38)-roll.speed*(grounded?16:7))*h;
+        roll.speed+=((target-roll.angle)*(grounded?195:38)-roll.speed*damping)*h;
         roll.angle+=roll.speed*h+turn/steps;
         if (fabs(roll.angle)>PetRollLimit) {
             roll.angle=copysign(PetRollLimit,roll.angle);
