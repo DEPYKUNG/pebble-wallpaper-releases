@@ -342,7 +342,7 @@
         @"window.pebblePaused = %@; window.pebbleStaticPaused = %@; %@ "
          "document.dispatchEvent(new Event('visibilitychange'));",
         self.paused ? @"true" : @"false",
-        self.staticWallpaperMode ? @"true" : @"false", self.smartPauseScript];
+        (self.staticWallpaperMode || self.petOnlyMode) ? @"true" : @"false", self.smartPauseScript];
     [self performWallpaperScript:script inWeb:web reportErrors:NO completion:nil];
 }
 

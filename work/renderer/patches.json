@@ -16,8 +16,8 @@
   },
   {
     "name": "pause-policy",
-    "before": "!document.hidden",
-    "after": "!window.pebblePaused&&!window.pebbleSmartPaused&&!window.pebbleStaticPaused&&!(window.pebbleConfig||{}).staticPass&&!document.hidden"
+    "before": "!document.hidden&&!Z.matches&&!h&&j&&(M=setInterval(()=>{F.yaw=(F.yaw+un)%(2*Math.PI),rl()},Gg))",
+    "after": "!window.pebblePaused&&!window.pebbleSmartPaused&&!window.pebbleStaticPaused&&!(window.pebbleConfig||{}).staticPass&&!document.hidden&&!Z.matches&&!h&&j?(M=wallpaperSpin(F,rl,window.pebbleConfig?.rotationRate??1,un,Gg)):spinSpeeds.delete(F)"
   },
   {
     "name": "pass-input",
@@ -27,7 +27,7 @@
   {
     "name": "pass-tone",
     "before": "j.draw(F)}function k()",
-    "after": "j.draw(F);if((window.pebbleConfig||{}).staticPass)updatePassTone(R)}function k()"
+    "after": "drawWallpaper(j,F);if((window.pebbleConfig||{}).staticPass)updatePassTone(R)}function k()"
   },
   {
     "name": "pass-keyboard",
@@ -38,11 +38,6 @@
     "name": "tilt-angle",
     "before": "y.uniform2f(W.pose,x.yaw,x.pitch)",
     "after": "y.uniform2f(W.pose,x.yaw,pebblePitch(x.pitch))"
-  },
-  {
-    "name": "rotation-speed",
-    "before": "},Gg))",
-    "after": "},Gg/(window.pebbleConfig?.rotationRate ?? 1)))"
   },
   {
     "name": "preserve-yaw",
@@ -82,7 +77,7 @@
   {
     "name": "face-uniform",
     "before": "uniform sampler2D profiles,paintAtlas;",
-    "after": "uniform sampler2D profiles,paintAtlas;\nuniform float faces;\nuniform vec3 paperLight;\nuniform float eyePass;"
+    "after": "uniform sampler2D profiles,paintAtlas;\nuniform float faces;\nuniform vec3 paperLight;\nuniform float eyePass;\nuniform vec4 scene;"
   },
   {
     "name": "face-gate",
@@ -97,11 +92,11 @@
   {
     "name": "face-bindings",
     "before": "[\"res\",\"form\",\"feel\",\"pose\",\"phases\",\"color0\",\"color1\",\"color2\",\"profiles\",\"paintAtlas\"]",
-    "after": "[\"res\",\"form\",\"feel\",\"pose\",\"phases\",\"color0\",\"color1\",\"color2\",\"profiles\",\"paintAtlas\",\"faces\",\"paperLight\",\"eyePass\"]"
+    "after": "[\"res\",\"form\",\"feel\",\"pose\",\"phases\",\"color0\",\"color1\",\"color2\",\"profiles\",\"paintAtlas\",\"faces\",\"paperLight\",\"eyePass\",\"scene\"]"
   },
   {
     "name": "face-value",
     "before": "y.uniform2f(W.res,Q,dl),",
-    "after": "y.uniform2f(W.res,Q,dl),y.uniform1f(W.eyePass,x.eyePass??0),y.uniform3fv(W.paperLight,window.pebblePaperLight??[.93,.93,.91]),y.uniform1f(W.faces,pebbleFaces()==='off'?2:(pebbleFaces()==='on'?1:0)),"
+    "after": "y.uniform2f(W.res,Q,dl),y.uniform4fv(W.scene,x.scene??[0,0,0,-1]),y.uniform1f(W.eyePass,x.eyePass??0),y.uniform3fv(W.paperLight,window.pebblePaperLight??[.93,.93,.91]),y.uniform1f(W.faces,pebbleFaces()==='off'?2:(pebbleFaces()==='on'?1:0)),"
   }
 ]
