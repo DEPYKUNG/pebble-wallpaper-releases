@@ -160,7 +160,10 @@ typedef NS_ENUM(NSInteger, PebblePetActivity) {
 @property NSUserDefaults *defaults;
 @property PebblePetView *petView;
 @property NSBitmapImageRep *bitmap;
-@property NSData *contactRows;
+@property NSData *contactRows, *shapeData;
+@property CGFloat rollSpeed, supportLift;
+@property NSPanel *groundPanel;
+- (void)updateGroundProjection;
 @property NSRange headphoneSpan, crownSpan;
 - (CGFloat)headbandOffset;
 @property NSData *stonePNGData;
@@ -183,7 +186,7 @@ typedef NS_ENUM(NSInteger, PebblePetActivity) {
 @property BOOL carryingTrash;
 @property NSUInteger finishedSkips;
 @property CGFloat skipDistance;
-@property NSTimeInterval nextSpeech,impactUntil;
+@property NSTimeInterval nextSpeech;
 @property (copy) NSDate *focusDeadline;
 @property NSTimeInterval focusDrawnAt;
 @property BOOL takingFocusBreak;
@@ -215,6 +218,7 @@ typedef NS_ENUM(NSInteger, PebblePetActivity) {
 - (void)saveCamp;
 - (void)togglePermanentLamp;
 @property CGFloat campApproach;
+- (NSRect)campFrame;
 - (NSRect)baseArtRect;
 - (NSRect)artRect;
 - (BOOL)containsCampLampAtScreenPoint:(NSPoint)point;
@@ -360,6 +364,26 @@ static void PetRadialLight(NSPoint center, CGFloat rx, CGFloat ry, NSColor *colo
     [gradient drawFromCenter:NSZeroPoint radius:0 toCenter:NSZeroPoint radius:1 options:0];
     [NSGraphicsContext restoreGraphicsState];
 }
+
+static void DrawGroundShadow(NSPoint foot, CGFloat mid, CGFloat width, CGFloat lift) {
+    PetProjection shadow=PetShadowAt(lift,width);
+    CGFloat weight=shadow.opacity;
+    PetRadialLight(NSMakePoint(.4*mid+.6*foot.x,foot.y),width*.48*shadow.spread,
+                   MAX(3,width*.066)*shadow.spread,[NSColor colorWithWhite:.06 alpha:.19*weight]);
+    PetRadialLight(foot,width*.26*shadow.spread,MAX(2,width*.033)*shadow.spread,
+                   [NSColor colorWithWhite:.04 alpha:.33*weight*weight*MAX(0,1-lift/32)]);
+}
+
+@interface PetGroundView : NSView
+@property CGFloat width, lift, offset, midpoint;
+@end
+@implementation PetGroundView
+- (BOOL)isOpaque { return NO; }
+- (void)drawRect:(NSRect)dirty {
+    CGFloat mid=self.midpoint;
+    DrawGroundShadow(NSMakePoint(mid+self.offset,NSMidY(self.bounds)),mid,self.width,self.lift);
+}
+@end
 
 static void DrawPetOuting(PebblePetActivity activity, NSRect frame, CGFloat phase, BOOL lampOn, CGFloat crownOffset) {
     [NSGraphicsContext saveGraphicsState];
@@ -531,24 +555,15 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     if (!owner.stoneImage) return;
     NSRect art=[owner artRect];
     NSRect stone=PebbleStoneDrawRect(art);
-    // A resting pet can live on a custom perch above the screen floor.
-    CGFloat floorY=owner.skipState.active ? owner.skipState.waterline : NSMinY(owner.panel.screen.visibleFrame);
-    CGFloat lift=owner.body.resting ? 0 : MAX(0,NSMinY(owner.panel.frame)-floorY);
-    CGFloat weight=owner.dragging || owner.carryingTrash ? 0 : MAX(0,1-lift/18);
-    if (weight>0) {
-        NSPoint foot=[owner stoneContactAtPanelOrigin:NSZeroPoint];
-        foot.y-=lift;
-        CGFloat width=NSWidth(stone);
-        PetRadialLight(NSMakePoint(.4*NSMidX(stone)+.6*foot.x,foot.y),width*.48,MAX(3,width*.066),
-                       [NSColor colorWithWhite:.06 alpha:.19*weight]);
-        PetRadialLight(foot,width*.26,MAX(2,width*.033),
-                       [NSColor colorWithWhite:.04 alpha:.33*weight*weight]);
+    if (!owner.carryingTrash && !owner.groundPanel.isVisible &&
+        (owner.body.resting || NSMinY(owner.panel.frame)<=NSMinY(owner.panel.screen.visibleFrame)+.1)) {
+        DrawGroundShadow([owner stoneContactAtPanelOrigin:NSZeroPoint],NSMidX(stone),NSWidth(stone),0);
     }
 
     NSPoint lights[2];
     NSUInteger count=0;
     if (owner.activity==PebblePetActivityCamp && owner.campLampOn)
-        lights[count++]=LampCenter(PetOutingFrame(owner.activity,owner.baseArtRect,self.bounds,NSMakeRange(0,0),0));
+        lights[count++]=LampCenter(owner.campFrame);
     if (owner.campLight && owner.campPanel.isVisible) {
         NSPoint lamp=[owner.campPanel convertPointToScreen:LampCenter(PermanentTentFrame(owner.campPanel.contentView.bounds))];
         NSPoint local=[owner.panel convertPointFromScreen:lamp];
@@ -620,7 +635,7 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     }
     if (owner.activity>=PebblePetActivityCamp && owner.activity<=PebblePetActivityCook) {
         BOOL reduced=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion;
-        DrawPetOuting(owner.activity, PetOutingFrame(owner.activity, owner.baseArtRect, self.bounds, NSMakeRange(0,0), 0),
+        DrawPetOuting(owner.activity, owner.campFrame,
                       reduced ? 0 : CACurrentMediaTime()-owner.activityStart, owner.campLampOn, 0);
     }
     if (owner.celebrateUntil>CACurrentMediaTime()) {
@@ -724,12 +739,16 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     return frame;
 }
 - (NSRect)artRect {
-    return NSOffsetRect(self.baseArtRect, self.campApproach, 0);
+    return NSOffsetRect(self.baseArtRect, self.campApproach, self.supportLift);
+}
+
+- (NSRect)campFrame {
+    return PetOutingFrame(PebblePetActivityCamp,self.baseArtRect,self.petView.bounds,NSMakeRange(0,0),0);
 }
 
 - (BOOL)containsCampLampAtScreenPoint:(NSPoint)point {
     if (self.activity != PebblePetActivityCamp) return NO;
-    NSRect tent=PetOutingFrame(self.activity,self.baseArtRect,self.petView.bounds,NSMakeRange(0,0),0);
+    NSRect tent=self.campFrame;
     NSPoint lamp=LampCenter(tent);
     CGFloat scale=NSWidth(tent)/56;
     NSRect target=NSMakeRect(lamp.x-8*scale,lamp.y-8.5*scale,16*scale,17*scale);
@@ -756,7 +775,13 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     if (!cropped) return NO;
     self.bitmap=[[NSBitmapImageRep alloc] initWithCGImage:cropped];
     // These contact samples depend on the cropped sprite, never on its pose.
-    self.contactRows = PebbleContactRows(self.bitmap, PebbleAttachAlphaPlane(self.bitmap));
+    NSData *plane=PebbleAttachAlphaPlane(self.bitmap);
+    self.contactRows=PebbleContactRows(self.bitmap,plane);
+    NSMutableData *profile=[NSMutableData dataWithLength:sizeof(PetShape)];
+    PetMeasureShape(profile.mutableBytes,plane.bytes,(int)self.bitmap.pixelsWide,(int)self.bitmap.pixelsHigh);
+    self.shapeData=profile;
+    self.rollSpeed=0;
+    self.supportLift=0;
     self.headphoneSpan = PebbleHeadphoneSpan(self.bitmap,.34);
     self.crownSpan = PebbleHeadphoneSpan(self.bitmap,.04);
     self.stoneImage=[[NSImage alloc] initWithCGImage:cropped size:NSMakeSize(CGImageGetWidth(cropped)/2.0,CGImageGetHeight(cropped)/2.0)];
@@ -901,6 +926,10 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     [self startActivity:PebblePetActivityHeadphones automatic:NO at:CACurrentMediaTime()];
 }
 - (void)cancelPlay {
+    self.rollSpeed=0;
+    self.supportLift=0;
+    if (self.groundPanel.isVisible) [self.groundPanel orderOut:nil];
+    self.petView.needsDisplay=YES;
     if (self.activity!=PebblePetActivityNone) [self endActivityAt:CACurrentMediaTime()];
     PebblePetSkip state=self.skipState;state.active=NO;self.skipState=state;
     self.skipEnding=NO;self.finishedSkips=0;[self.effects clear];
@@ -1046,10 +1075,49 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     return NSMakePoint(origin.x+contact.x,origin.y+contact.y);
 }
 
+- (void)updateGroundProjection {
+    if (self.suspended || self.invalidated || self.carryingTrash || !self.panel.isVisible ||
+        (self.body.resting && !self.dragging)) {
+        if (self.groundPanel.isVisible) [self.groundPanel orderOut:nil];
+        return;
+    }
+    NSRect visible=(self.panel.screen ?: NSScreen.mainScreen).visibleFrame;
+    CGFloat floorY=NSMinY(visible);
+    CGFloat lift=NSMinY(self.panel.frame)-floorY;
+    NSRect stone=PebbleStoneDrawRect(self.baseArtRect);
+    CGFloat width=NSWidth(stone);
+    if (lift<=.1 || PetShadowAt(lift,width).opacity<.005) {
+        if (self.groundPanel.isVisible) [self.groundPanel orderOut:nil];
+        return;
+    }
+    // Keep the shadow on this display's floor, independently of the airborne panel.
+    CGFloat span=MIN(width*2.2,NSWidth(visible));
+    CGFloat x=MAX(NSMinX(visible),MIN(NSMidX(self.panel.frame)-span/2,NSMaxX(visible)-span));
+    NSRect frame=NSMakeRect(x,floorY+NSMinY(stone)-20,span,40);
+    if (!self.groundPanel) {
+        NSPanel *panel=[[PebblePetPanel alloc] initWithContentRect:frame
+            styleMask:NSWindowStyleMaskBorderless|NSWindowStyleMaskNonactivatingPanel backing:NSBackingStoreBuffered defer:NO];
+        panel.opaque=NO;panel.hasShadow=NO;panel.backgroundColor=NSColor.clearColor;
+        panel.ignoresMouseEvents=YES;panel.hidesOnDeactivate=NO;panel.releasedWhenClosed=NO;
+        panel.level=self.panel.level;panel.collectionBehavior=self.panel.collectionBehavior;
+        panel.contentView=[[PetGroundView alloc] initWithFrame:(NSRect){NSZeroPoint,frame.size}];
+        self.groundPanel=panel;
+    }
+    PetGroundView *view=(PetGroundView *)self.groundPanel.contentView;
+    view.midpoint=NSMidX(self.panel.frame)-x;
+    view.width=width;view.lift=lift;
+    view.offset=([self stoneContactAtPanelOrigin:NSZeroPoint].x-NSMidX(stone))*MAX(0,1-lift/60);
+    if (!NSEqualRects(frame,self.groundPanel.frame)) [self.groundPanel setFrame:frame display:NO];
+    view.needsDisplay=YES;
+    if (!self.groundPanel.isVisible) [self.groundPanel orderWindow:NSWindowBelow relativeTo:self.panel.windowNumber];
+}
+
 - (void)tick:(NSTimer *)timer {
     double now=CACurrentMediaTime(),dt=MIN(.05,MAX(0,now-self.lastTick));self.lastTick=now;
     BOOL reduced=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion||NSProcessInfo.processInfo.lowPowerModeEnabled;
     NSRect visible=(self.panel.screen ?: NSScreen.screens.firstObject).visibleFrame;
+    BOOL wasStill=self.body.resting;
+    CGFloat oldAngle=self.angle,oldLift=self.supportLift;
     if(!self.dragging && !self.menuOpen && !self.carryingTrash) {
         if (self.focusDeadline && self.focusDeadline.timeIntervalSinceNow <= 0) {
             BOOL finishedBreak = self.takingFocusBreak;
@@ -1100,7 +1168,6 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
             body=self.skipState.body;
             self.skipDistance += fabs(body.position.x - previousX);
             if(self.skipState.bounces>previous) {
-                self.impactUntil=now+.11;
                 [self.effects addRippleAt:[self stoneContactAtPanelOrigin:self.skipState.impactPosition] color:self.stoneColor];
             }
             if(!self.skipState.active){self.skipEnding=YES;self.finishedSkips=self.skipState.bounces;}
@@ -1117,7 +1184,24 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
                     self.nextWander=now+10+arc4random_uniform(10);
                 }
             }
-            if(!body.resting)body=PebblePetAdvance(body,visible,self.panel.frame.size,dt);
+            PebblePetBody before=body;
+            if (!body.resting) body=PebblePetAdvance(body,visible,self.panel.frame.size,dt);
+            if (self.activity==PebblePetActivityNone && self.shapeData) {
+                const PetShape *shape=self.shapeData.bytes;
+                NSRect stone=PebbleStoneDrawRect(self.baseArtRect);
+                CGFloat diameter=MAX(NSWidth(stone),NSHeight(stone));
+                if (reduced) {
+                    self.angle=0;self.rollSpeed=0;self.supportLift=0;
+                } else if (!before.resting || self.angle!=shape->rest || self.rollSpeed!=0) {
+                    PetRoll roll=PetRollStep((PetRoll){self.angle,self.rollSpeed},shape,diameter,before,&body,visible,dt);
+                    self.angle=roll.angle;self.rollSpeed=roll.speed;
+                }
+                if (!reduced) {
+                    CGFloat lift=MAX(0,body.position.y-NSMinY(visible));
+                    CGFloat blend=body.resting ? 1 : MAX(0,1-lift/36);
+                    self.supportLift=PetSupportAt(shape,self.angle).lift*diameter*blend;
+                }
+            }
         }
         // Sub-pixel creep still accumulates in body.position and flushes once it
         // reaches the window. A resting pet does not poke the window server.
@@ -1147,13 +1231,13 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
         if(!self.focusDeadline && self.activity==PebblePetActivityNone && body.resting && self.casualSpeech && self.speechEnabled && now>self.nextSpeech && !NSProcessInfo.processInfo.lowPowerModeEnabled) {
             [self speakQuoteWithPriority:PebblePetMessageAmbient];self.nextSpeech=now+75;
         }
-        CGFloat desiredAngle=self.skipState.active?MAX(-18,MIN(18,-body.velocity.x*.02)):
-            (body.resting?0:MAX(-10,MIN(10,-body.velocity.x*.04)));
-        if (self.activity==PebblePetActivityNone) {
-            self.angle+=(desiredAngle-self.angle)*MIN(1,dt*10);
-            self.stretch=reduced?1:(now<self.impactUntil?.975:1);
+        if (self.skipState.active) {
+            CGFloat desired=reduced?0:MAX(-18,MIN(18,-body.velocity.x*.02));
+            self.angle+=(desired-self.angle)*MIN(1,dt*10);
         }
+        self.stretch=1;
     }
+    [self updateGroundProjection];
     NSPoint pointer = NSEvent.mouseLocation;
     BOOL overShortcut = !self.dragging && !self.menuOpen && [self containsPodcastShortcut:pointer];
     self.panel.ignoresMouseEvents = !self.dragging && !overShortcut && ![self containsStoneAtScreenPoint:pointer] &&
@@ -1169,11 +1253,9 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
         [self.shortcutTip clear];
     }
     [self.effects updateAtTime:now anchor:self.effectAnchor visible:visible];
-    // The old condition redrew whenever Reduce Motion was off, so a settled stone
-    // still repainted the shadowed window at 30Hz. Angle eases exponentially and
-    // never hits zero; below 0.05° the edge moves less than a pixel.
+    // A settled asymmetric stone can have a nonzero angle. Redraw only on change.
     BOOL animating=self.dragging || self.activity!=PebblePetActivityNone || !self.body.resting
-        || self.skipState.active || self.celebrateUntil>now || fabs(self.angle)>0.05
+        || self.skipState.active || self.celebrateUntil>now || oldAngle!=self.angle || oldLift!=self.supportLift || !wasStill
         || fabs(self.stretch-1)>0.0001 || fabs(self.campApproach)>0.05;
     BOOL focusSand=self.focusDeadline && !self.takingFocusBreak && self.focusDeadline.timeIntervalSinceNow>0;
     if (animating || (focusSand && now-self.focusDrawnAt>=1)) {
@@ -1187,7 +1269,7 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     [self cancelPlay];
     self.dragging=YES;self.moved=NO;self.downMouse=self.lastMouse=point;
     self.downOrigin=self.panel.frame.origin;self.lastSample=now;self.throwVelocity=NSZeroPoint;
-    self.body=(PebblePetBody){self.panel.frame.origin,NSZeroPoint,NO};self.stretch=1.035;
+    self.body=(PebblePetBody){self.panel.frame.origin,NSZeroPoint,NO};self.stretch=1;
     self.panel.ignoresMouseEvents=NO;
 }
 - (void)continueDrag {[self dragToPoint:NSEvent.mouseLocation time:CACurrentMediaTime()];}
@@ -1199,7 +1281,10 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
     frame=PebblePetConstrainFrame(frame,screen.visibleFrame);[self.panel setFrameOrigin:frame.origin];
     double dt=MAX(.008,now-self.lastSample);
     self.throwVelocity=NSMakePoint(MAX(-900,MIN(900,(mouse.x-self.lastMouse.x)/dt)),MAX(-1100,MIN(1100,(mouse.y-self.lastMouse.y)/dt)));
-    self.lastMouse=mouse;self.lastSample=now;self.angle=MAX(-10,MIN(10,-self.throwVelocity.x*.008));self.petView.needsDisplay=YES;
+    self.lastMouse=mouse;self.lastSample=now;
+    self.angle=NSWorkspace.sharedWorkspace.accessibilityDisplayShouldReduceMotion ? 0 : MAX(-10,MIN(10,-self.throwVelocity.x*.008));
+    [self updateGroundProjection];
+    self.petView.needsDisplay=YES;
 }
 - (void)endDrag {[self endDragAtTime:CACurrentMediaTime()];}
 - (void)endDragAtTime:(NSTimeInterval)now {
@@ -1555,8 +1640,8 @@ static void DrawFocusHourglass(NSRect frame, CGFloat remaining) {
 }
 - (void)invalidate {
     [self.campPanel close];self.campPanel=nil;
-    [self savePlacement];[self cancelPlay];self.invalidated=YES;[self.timer invalidate];self.timer=nil;[self.panel close];
+    [self savePlacement];[self cancelPlay];self.invalidated=YES;[self.timer invalidate];self.timer=nil;[self.panel close];[self.groundPanel close];self.groundPanel=nil;
     self.syncStone=nil;self.dismissPet=nil;self.openSettings=nil;self.interactionEnded=nil;
 }
-- (void)dealloc {[self.effects clear];[self.timer invalidate];[self.panel orderOut:nil];}
+- (void)dealloc {[_groundPanel orderOut:nil];[self.effects clear];[self.timer invalidate];[self.panel orderOut:nil];}
 @end

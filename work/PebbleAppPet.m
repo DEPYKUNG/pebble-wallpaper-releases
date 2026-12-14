@@ -4,6 +4,7 @@ static NSString *const PetFilingFolderKey = @"PetFilingFolder";
 static NSString *const PetEnabledKey=@"DesktopPetEnabled";
 
 @interface PebblePetController (PetSceneChecks)
+- (NSRect)campFrame;
 - (NSRect)podcastShortcutFrame;
 - (CGFloat)headbandOffset;
 - (BOOL)containsPodcastShortcut:(NSPoint)point;
@@ -416,6 +417,18 @@ static NSString *const PetEnabledKey=@"DesktopPetEnabled";
         [pet beginDragAtPoint:pointer time:2];[pet setSuspended:YES];
         if(pet.dragging || pet.panel.isVisible)exit(18);
         [pet setSuspended:NO];
+        [pet summon:nil];
+        NSPoint start=pet.panel.frame.origin;
+        [pet beginDragAtPoint:start time:2.1];
+        [pet dragToPoint:NSMakePoint(start.x,start.y+42) time:2.2];
+        NSPanel *projection=[pet valueForKey:@"groundPanel"];
+        CGFloat ground=NSMidY(projection.frame);
+        [pet dragToPoint:NSMakePoint(start.x,start.y+92) time:2.3];
+        if (!projection.isVisible || !projection.ignoresMouseEvents || projection.canBecomeKeyWindow ||
+            fabs(NSMidY(projection.frame)-ground)>1 || ground>start.y+30) exit(18);
+        [pet setSuspended:YES];
+        if (projection.isVisible) exit(18);
+        [pet setSuspended:NO];[pet summon:nil];
         [pet beginDragAtPoint:pet.panel.frame.origin time:3];
         [pet dragToPoint:NSMakePoint(pet.panel.frame.origin.x-70,pet.panel.frame.origin.y) time:3.1];
         [pet endDragAtTime:3.11];
@@ -554,10 +567,12 @@ static NSString *const PetEnabledKey=@"DesktopPetEnabled";
             if (i==0) {
                 // Exclude the tent itself. Light must affect opaque stone without filling transparent pixels.
                 NSUInteger changed=0;
-                NSInteger endX=preview.pixelsWide*(NSWidth(podcastView.bounds)-76)/NSWidth(podcastView.bounds);
-                for (NSInteger y=0;y<preview.pixelsHigh;y+=4) for (NSInteger x=0;x<endX;x+=4) {
+                NSRect tent=NSInsetRect(pet.campFrame,-2,-2);
+                CGFloat density=preview.pixelsWide/NSWidth(podcastView.bounds);
+                for (NSInteger y=0;y<preview.pixelsHigh;y+=4) for (NSInteger x=0;x<preview.pixelsWide;x+=4) {
+                    if (NSPointInRect(NSMakePoint(x/density,(preview.pixelsHigh-y)/density),tent)) continue;
                     NSColor *off=[preview colorAtX:x y:y], *on=[litCamp colorAtX:x y:y];
-                    if (fabs(off.alphaComponent-on.alphaComponent)>.01) exit(21);
+                    if (fabs(off.alphaComponent-on.alphaComponent)>.01) { NSLog(@"Lamp changed alpha at %ld,%ld",x,y); exit(21); }
                     if (off.alphaComponent>.99 && (fabs(on.redComponent-off.redComponent)+fabs(on.blueComponent-off.blueComponent)>.006)) changed++;
                 }
                 if (!changed) { NSLog(@"Missing lamp reflection on stone"); exit(21); }
